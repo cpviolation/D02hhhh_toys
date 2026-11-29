@@ -36,6 +36,8 @@ None at the moment.
 | C17 | 2026-11-27 | Charge asymmetries to model (was P4, option B): kaon and pion detection asymmetries, as per-charge factors 1 ± A_h(p) on the tracking efficiency. No flavour-tag or production asymmetry for now. | `ChargeAsymmetry` in `acceptance.py` |
 | C18 | 2026-11-27 | Form and size (was P5, option A): A_h(p) = (ε(h⁺) − ε(h⁻))/(ε(h⁺) + ε(h⁻)) = a_h + b_h/p, with a_K = +0.5%, b_K = +5% GeV, a_π = 0, b_π = +0.5% GeV. Toy values, to be tuned on Run 3 calibration samples. | `configs/acceptance/charge_asymmetric.yaml` |
 | C19 | 2026-11-27 | Scenarios (was P6, option A): closure, `no_asymmetry`, `kaon_±20%` (b_K × 1.2, 0.8), `kaon_constant` (A_K = 1% constant, no pion asymmetry), `no_pion_asymmetry`; for the realistic truth and the inflated truth. | `configs/study/charge_asymmetry*.yaml` |
+| C20 | 2026-11-29 | Decay-time selection window τ ∈ [1, 10) lifetimes, as the hard cut of an LHCb analysis at the turn-on of the acceptance. τ is generated only inside the window, which is exact without a decay-time resolution. τ_min = 1.0 is provisional: to be updated once the acceptance model changes. Phase 8 is re-run with it. | `configs/study/window_*.yaml` (`tau_min`, `tau_max`) |
+| C21 | 2026-11-29 | Generation speed: K*(892)⁰ peaks in the phase-space proposal (`kstar_fraction: 0.2`, a (K⁺π⁻)(K⁻π⁺) generator mixed with the aman-examples one), and the \|A\|²/r ceiling lowered from 6 to 5. | `src/d02hhhh_toys/proposal.py`, `sampler_maximum` |
 
 ## Corrections to the plan
 
@@ -47,6 +49,8 @@ These are places where the code deliberately departs from `TOY_STUDY_PLAN.md`.
   peaked phase space (C6).
 - **The normalisation size:** the plan asks for N_norm ≫ N_data. The measured v ≈ 3.8
   for y_CP and 3.4 for Δx make it N_norm ≈ 400 N_data for a 0.1σ offset (C15).
+- **The decay-time range:** the plan generates τ from 0. From Phase 10 the studies
+  generate only inside the selection window [τ_min, τ_max) (C20).
 - **The normalisation evaluation:** the normalisation is evaluated from decay-time
   moments, not from the events. This is exact up to a truncation below 1e-15
   ([moments](notes/moments.md)).

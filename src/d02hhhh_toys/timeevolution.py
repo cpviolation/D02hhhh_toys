@@ -84,6 +84,21 @@ class MixingParameters:
         }
 
 
+def truncated_exponential(
+    size: int, tau_min: float, tau_max: float, rng: np.random.Generator
+) -> np.ndarray:
+    r"""Decay times from :math:`e^{-\tau}` truncated to :math:`[\tau_\min, \tau_\max)`.
+
+    For ``tau_min = 0`` this is bit for bit the inverse transform used before the window
+    existed, so that older studies are reproduced.
+    """
+    if not 0 <= tau_min < tau_max:
+        msg = f"Need 0 <= tau_min < tau_max, got {tau_min}, {tau_max}"
+        raise ValueError(msg)
+    u = rng.uniform(size=size)
+    return tau_min - np.log1p(-u * -np.expm1(-(tau_max - tau_min)))
+
+
 def time_functions(
     tau: Any, z_cp: complex, delta_z: complex, xp: Any = np
 ) -> tuple[Any, Any]:

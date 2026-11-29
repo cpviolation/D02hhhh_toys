@@ -80,6 +80,10 @@ def test_config_validation():
         make_config(scenarios=[{"name": CLOSURE}, {"name": CLOSURE}])
     with pytest.raises(KeyError):
         make_config(truth={"x": 0.01})
+    with pytest.raises(ValueError, match="tau_min"):
+        make_config(tau_min=12.0, tau_max=10.0)
+    with pytest.raises(ValueError, match="kstar_fraction"):
+        make_config(kstar_fraction=1.0)
 
 
 def test_shipped_study_configs():
@@ -90,6 +94,9 @@ def test_shipped_study_configs():
         "inflated_no_cpv",
         "charge_asymmetry",
         "charge_asymmetry_inflated",
+        "window_default",
+        "window_inflated",
+        "window_inflated_no_cpv",
         "smoke",
     ):
         config = StudyConfig.from_yaml(CONFIGS / "study" / f"{name}.yaml")
@@ -270,6 +277,34 @@ def test_run_study_and_resume(tmp_path):
     assert "1 toys to run, 2 already done" in lines
     assert [r["toy"] for r in read_records(tmp_path)] == [0, 1, 2]
     assert json.loads((tmp_path / "summary.json").read_text())["n_toys"] == 3
+
+
+def test_run_study_in_a_window(tmp_path):
+    """The decay-time window and the K* proposal reach the toys and the normalisation."""
+    config = make_config(
+        tau_min=1.0, tau_max=10.0, kstar_fraction=0.2, n_toys=1, norm_check_parts=0
+    )
+    run_study(config, tmp_path, store_toys=True, log=lambda m: None)
+    toy = np.load(tmp_path / "toys" / "toy_00000.npz")
+    for tag in ("d0", "d0bar"):
+        assert toy[f"{tag}_tau"].min() >= 1.0
+        assert toy[f"{tag}_tau"].max() < 10.0
+    norm = load_moments(tmp_path / "norm" / f"{CLOSURE}.npz")
+    assert norm.mean_tau_powers[1] > 1.0
+    ignore_time = load_moments(tmp_path / "norm" / "ignore_time.npz")
+    np.testing.assert_allclose(
+        ignore_time.mean_tau_powers, decay_time_moments(10.0, 80, tau_min=1.0)
+    )
+    (record,) = read_records(tmp_path)
+    assert record["results"][CLOSURE]["valid"]
+    # toys stored without the window are not reused for it
+    with pytest.raises(ValueError, match="other settings"):
+        run_study(
+            make_config(n_toys=1, norm_check_parts=0),
+            tmp_path / "other",
+            toys_from=tmp_path,
+            log=lambda m: None,
+        )
 
 
 def test_stored_toys_are_refitted(tmp_path):
