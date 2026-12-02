@@ -25,6 +25,7 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 | 7b | Normalisation as τ moments; variance budget of v | done ([#3](https://github.com/cpviolation/D02hhhh_toys/pull/3)) | [moments and v](notes/moments.md) |
 | 8 | Validation and first results | done ([#4](https://github.com/cpviolation/D02hhhh_toys/pull/4)) | [results](notes/results.md) |
 | 9 | Charge-asymmetric acceptance | done ([#6](https://github.com/cpviolation/D02hhhh_toys/pull/6)) | [charge asymmetry](notes/charge_asymmetry.md) |
+| 10 | Decay-time window [1, 10) and faster generation | done ([#7](https://github.com/cpviolation/D02hhhh_toys/pull/7)) | [time window](notes/time_window.md) |
 
 The full plan is in the [study plan](TOY_STUDY_PLAN.md).
 [Decisions](decisions.md) lists where the code departs from it.
@@ -58,6 +59,15 @@ The full plan is in the [study plan](TOY_STUDY_PLAN.md).
       between the two charges of each event;
     - ignoring the asymmetries moves Δy by 0.012–0.016σ (2·10⁻⁵), linearly in b_K;
     - Δx, x_CP and y_CP move by less than the normalisation noise (≤ 0.025σ).
+
+- **Phase 10 results** ([time window](notes/time_window.md)): with the selection window
+  τ ∈ [1, 10) and the same 10⁵ events per tag:
+    - the y_CP shifts of the data/simulation differences fall to 20–60% of Phase 8
+      (+1.15σ for `ip_resolution_+5%` against +2.80σ);
+    - factorising the acceptance still shifts y_CP by 7σ, and ignoring the time
+      acceptance by 23–37σ (it was 310σ);
+    - σ_stat is 10% smaller, and the toys are generated 2× faster (K* peaks in the
+      proposal, the window).
 
 ## Quick start
 
