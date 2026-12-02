@@ -1,4 +1,4 @@
-"""Command-line entry point: ``d02hhhh-toys setup OUTPUT``, ``d02hhhh-toys study CONFIG --out DIR`` and ``d02hhhh-toys summarise DIR``."""
+"""Command-line entry point: ``d02hhhh-toys setup OUTPUT``, ``d02hhhh-toys study CONFIG --out DIR``, ``d02hhhh-toys summarise DIR`` and ``d02hhhh-toys report DIR...``."""
 
 from __future__ import annotations
 
@@ -45,6 +45,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     summary = commands.add_parser("summarise", help="rewrite summary.json and plots")
     summary.add_argument("out", help="study directory")
+    rep = commands.add_parser(
+        "report", help="markdown tables of one or more studies (summary.json)"
+    )
+    rep.add_argument("dirs", nargs="+", help="study directories, compared in turn")
+    rep.add_argument("--scenarios", help="comma-separated scenarios (default: all)")
+    rep.add_argument(
+        "--absolute", action="store_true", help="shifts in 1e-3 instead of sigma_stat"
+    )
     args = parser.parse_args(argv)
     if args.version:
         from d02hhhh_toys.version import version
@@ -84,6 +92,12 @@ def main(argv: list[str] | None = None) -> int:
         from d02hhhh_toys.study import summarise
 
         summarise(args.out)
+        return 0
+    if args.command == "report":
+        from d02hhhh_toys.report import report
+
+        scenarios = args.scenarios.split(",") if args.scenarios else None
+        print(report(args.dirs, scenarios, absolute=args.absolute), end="")
         return 0
     parser.print_help(sys.stderr)
     return 1

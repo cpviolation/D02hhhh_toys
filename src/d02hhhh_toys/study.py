@@ -117,6 +117,8 @@ class StudyConfig:
     backend: str = "numpy"
     norm_method: str = "peaked"
     tau_max: float = 20.0
+    tau_min: float = 0.0  # decay-time window [tau_min, tau_max): the selection cut
+    kstar_fraction: float = 0.0  # K*(892)-peaked share of the phase-space proposal
     sampler_safety: float = 1.2
     sampler_maximum: float | None = None  # fixed |A|^2/r maximum (None: estimate)
     norm_check_parts: int = 4  # K of the normalisation-offset check (0: none)
@@ -127,6 +129,12 @@ class StudyConfig:
         self.scenarios = [
             s if isinstance(s, Scenario) else Scenario(**s) for s in self.scenarios
         ]
+        if not 0 <= self.tau_min < self.tau_max:
+            msg = f"Need 0 <= tau_min < tau_max, got {self.tau_min}, {self.tau_max}"
+            raise ValueError(msg)
+        if not 0 <= self.kstar_fraction < 1:
+            msg = f"kstar_fraction must be in [0, 1), got {self.kstar_fraction}"
+            raise ValueError(msg)
         names = [s.name for s in self.scenarios]
         if len(set(names)) != len(names):
             msg = f"Duplicate scenario names: {names}"
@@ -226,6 +234,7 @@ def base_chunks(
                 method="proposal",
                 generator=generator,
                 tau_max=config.tau_max,
+                tau_min=config.tau_min,
             )
             for key, acceptance in acceptances.items()
         }
@@ -236,6 +245,8 @@ def base_chunks(
         acceptances,
         method=config.norm_method,
         tau_max=config.tau_max,
+        tau_min=config.tau_min,
+        kstar_fraction=config.kstar_fraction,
     )
 
 
@@ -259,17 +270,17 @@ def derive_normalisation(
     (:meth:`.NormMoments.with_decay_time_moments`):
 
     - ``factorised``: the decay times of the accepted events;
-    - ``ignore_time``: :math:`e^{-\tau}` on :math:`[0, \tau_\max)`, to order
+    - ``ignore_time``: :math:`e^{-\tau}` on :math:`[\tau_\min, \tau_\max)`, to order
       ``ANALYTIC_ORDER`` (its fit ends far from the truth, where order 20 does not
       converge);
     - ``none``: the points without acceptance, with :math:`e^{-\tau}` on
-      :math:`[0, \tau_\max)` as for ``ignore_time`` (without acceptance the decay time
+      :math:`[\tau_\min, \tau_\max)` as for ``ignore_time`` (without acceptance the decay time
       is independent of the point, so this is the exact limit);
     - ``ignore_ps``: the points without acceptance, with the decay times of the accepted
       events.
     """
     if scenario.mode == "none":
-        moments = decay_time_moments(config.tau_max, ANALYTIC_ORDER)
+        moments = decay_time_moments(config.tau_max, ANALYTIC_ORDER, config.tau_min)
         return bases[NO_ACCEPTANCE].with_decay_time_moments(moments, config.tau_max)
     sample = bases[acceptance_key(scenario.overrides)]
     if scenario.mode == "full":
@@ -277,7 +288,7 @@ def derive_normalisation(
     if scenario.mode == "factorised":
         return sample.with_decay_time_moments(sample.mean_tau_powers, sample.tau_max)
     if scenario.mode == "ignore_time":
-        moments = decay_time_moments(config.tau_max, ANALYTIC_ORDER)
+        moments = decay_time_moments(config.tau_max, ANALYTIC_ORDER, config.tau_min)
         return sample.with_decay_time_moments(moments, config.tau_max)
     flat = bases[NO_ACCEPTANCE]
     return flat.with_decay_time_moments(sample.mean_tau_powers, sample.tau_max)
@@ -372,6 +383,9 @@ def generation_key(config: StudyConfig) -> dict[str, Any]:
         "sampler_safety": config.sampler_safety,
         "sampler_maximum": config.sampler_maximum,
         "acceptance": config.true_acceptance().to_dict(),
+        # only when set, so that toys stored before these options still match
+        **({"tau_min": config.tau_min} if config.tau_min else {}),
+        **({"kstar_fraction": config.kstar_fraction} if config.kstar_fraction else {}),
     }
 
 
@@ -511,9 +525,14 @@ def run_study(
     log(f"Building the model ({config.backend})")
     model = AmplitudeModel(chains=config.chains, backend=config.backend)
     sampler = AmplitudeSampler(
-        model, safety=config.sampler_safety, maximum=config.sampler_maximum
+        model,
+        safety=config.sampler_safety,
+        maximum=config.sampler_maximum,
+        kstar_fraction=config.kstar_fraction,
     )
-    generator = MixingGenerator(sampler, config.parameters, tau_max=config.tau_max)
+    generator = MixingGenerator(
+        sampler, config.parameters, tau_max=config.tau_max, tau_min=config.tau_min
+    )
     _STATE.update(
         model=model,
         config=config,

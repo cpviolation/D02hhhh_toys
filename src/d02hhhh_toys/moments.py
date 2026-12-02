@@ -75,8 +75,16 @@ def _series(parameters: MixingParameters, order: int) -> tuple[np.ndarray, ...]:
     return cc, ss, cs
 
 
-def decay_time_moments(tau_max: float, order: int) -> np.ndarray:
-    r""":math:`\langle\tau^n\rangle` of :math:`e^{-\tau}` on :math:`[0, \tau_\max)`, for ``n <= order``."""
+def decay_time_moments(tau_max: float, order: int, tau_min: float = 0.0) -> np.ndarray:
+    r""":math:`\langle\tau^n\rangle` of :math:`e^{-\tau}` on :math:`[\tau_\min, \tau_\max)`, for ``n <= order``."""
+    integrals = _exponential_integrals(tau_max, order)
+    if tau_min > 0:
+        integrals = integrals - _exponential_integrals(tau_min, order)
+    return integrals / integrals[0]
+
+
+def _exponential_integrals(tau_max: float, order: int) -> np.ndarray:
+    r""":math:`\int_0^T \tau^n e^{-\tau} d\tau` for ``n <= order``."""
     # I_n = n I_{n-1} - T^n e^{-T}: stable for n < T, with a series otherwise
     t = float(tau_max)
     integrals = np.empty(order + 1)
@@ -90,7 +98,7 @@ def decay_time_moments(tau_max: float, order: int) -> np.ndarray:
                 k += 1
                 term *= t / (n + 1 + k)
             integrals[n] = math.exp(-t) * terms
-    return integrals / integrals[0]
+    return integrals
 
 
 @dataclass

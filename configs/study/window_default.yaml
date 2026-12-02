@@ -1,0 +1,33 @@
+# Phase 10: as default.yaml, with the decay-time selection window [1, 10) lifetimes (C20)
+# and the K*(892)-peaked proposal with a ceiling of 5 (C21). Run with --store-toys.
+name: window_default
+truth: {x_cp_mix: 0.004, y_cp_mix: 0.006, dx_mix: 0.0, dy_mix: 0.0}
+n_per_tag: 100000
+n_norm: 40000000
+n_toys: 100
+seed: 20261201
+acceptance: ../acceptance/base.yaml
+backend: numpy
+norm_method: peaked
+tau_min: 1.0
+tau_max: 10.0
+# |A|^2/r ceiling: the largest of 4e6 candidates is 3.05 with kstar_fraction 0.2 (Phase 10)
+kstar_fraction: 0.2
+sampler_maximum: 5.0
+scenarios:
+  - {name: closure, mode: full}
+  - {name: factorised, mode: factorised}
+  - {name: ignore_time, mode: ignore_time}
+  - {name: ignore_ps, mode: ignore_ps}
+  - {name: none, mode: none}
+  # data/simulation differences: the analyst's model differs from the truth
+  - {name: ip_resolution_+5%, mode: full, overrides: {ip_resolution.scale: 1.05}}
+  - {name: ip_resolution_-5%, mode: full, overrides: {ip_resolution.scale: 0.95}}
+  - name: ipchi2_cut_+0.5
+    mode: full
+    overrides:
+      hlt1:
+        mode: any
+        lines: [{kind: two_track, name: two_track, track_ipchi2_min: 4.5}]
+  - {name: softer_d0_pt, mode: full, overrides: {production.pt_scale: 2.3}}
+  - {name: slower_tracking_turn_on, mode: full, overrides: {tracking.width: 2.0}}

@@ -1,16 +1,17 @@
 r"""Normalisation samples for the likelihood of :mod:`.fit`.
 
 A normalisation sample is distributed as :math:`g(p)\, e^{-\tau}\, \varepsilon(\tau, p)`
-on :math:`0 \le \tau < \tau_\max`, where :math:`\varepsilon` is the analyst's model of
+on :math:`\tau_\min \le \tau < \tau_\max`, where :math:`\varepsilon` is the analyst's model of
 the acceptance, applied by accept-reject. Each event carries a weight
 :math:`w \propto 1/g(p)`, so that :math:`\sum_j w_j |R(\tau_j, p_j)|^2 / \sum_j w_j`
 estimates the normalisation integral up to a constant factor. Three densities are
 available:
 
 ``"peaked"`` (default)
-    The peaked phase space of ``aman_examples`` (:math:`\phi`, :math:`\rho`,
-    :math:`\omega`), :math:`g = r(p)`, with :math:`w = 1/r`. The acceptance is applied
-    before any amplitude is evaluated.
+    The peaked phase space of :func:`.proposal.phase_space_proposal` (:math:`\phi`,
+    :math:`\rho`, :math:`\omega`, and :math:`K^*(892)^0` with ``kstar_fraction`` > 0),
+    :math:`g = r(p)`, with :math:`w = 1/r`. The acceptance is applied before any
+    amplitude is evaluated.
 
 ``"flat"``
     Flat phase space, :math:`w = 1`, as in the original plan.
@@ -49,6 +50,8 @@ from d02hhhh_toys.fit import RateSample
 from d02hhhh_toys.generate import MixingGenerator, _seeds
 from d02hhhh_toys.model import from_sample
 from d02hhhh_toys.moments import ORDER, NormMoments
+from d02hhhh_toys.proposal import phase_space_proposal
+from d02hhhh_toys.timeevolution import truncated_exponential
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Iterator, Mapping
@@ -57,11 +60,6 @@ if TYPE_CHECKING:
     from d02hhhh_toys.model import AmplitudeModel
 
 METHODS = ("peaked", "flat", "proposal")
-
-
-def _decay_times(size: int, tau_max: float, rng: np.random.Generator) -> np.ndarray:
-    u = rng.uniform(size=size)
-    return -np.log1p(-u * -np.expm1(-tau_max))
 
 
 def normalisation_sample(
@@ -73,6 +71,8 @@ def normalisation_sample(
     method: str = "peaked",
     generator: MixingGenerator | None = None,
     tau_max: float = 20.0,
+    tau_min: float = 0.0,
+    kstar_fraction: float = 0.0,
     bunch_size: int = 200_000,
     keep_components: bool = False,
 ) -> RateSample:
@@ -94,6 +94,11 @@ def normalisation_sample(
 
         tau_max: Upper limit of the decay times; must match the generation.
 
+        tau_min: Lower limit of the decay times; must match the generation.
+
+        kstar_fraction: For ``"peaked"``, the fraction of candidates from the
+            :math:`K^*(892)^0`-peaked generator.
+
         bunch_size: Phase-space candidates per iteration.
 
         keep_components: Also store :math:`A_k(p)`, :math:`A_k(\\bar{p})`, for fits with
@@ -107,7 +112,15 @@ def normalisation_sample(
         return RateSample.from_toy(toy, proposal_weights=True)
     chunks = list(
         _peaked_or_flat_chunks(
-            model, size, seed, acceptance, method, tau_max, bunch_size, keep_components
+            model,
+            size,
+            seed,
+            acceptance,
+            method,
+            (tau_min, tau_max),
+            kstar_fraction,
+            bunch_size,
+            keep_components,
         )
     )
     components = None
@@ -139,7 +152,8 @@ def _peaked_or_flat_chunks(
     seed: int | np.random.SeedSequence,
     acceptance: LHCbAcceptance | None,
     method: str,
-    tau_max: float,
+    window: tuple[float, float],
+    kstar_fraction: float,
     bunch_size: int,
     keep_components: bool,
 ) -> Iterator[RateSample]:
@@ -150,7 +164,8 @@ def _peaked_or_flat_chunks(
         seed,
         {None: acceptance},
         method,
-        tau_max,
+        window,
+        kstar_fraction,
         bunch_size,
         keep_components,
     ):
@@ -164,7 +179,8 @@ def _shared_chunks(
     seed: int | np.random.SeedSequence,
     acceptances: Mapping[Hashable, LHCbAcceptance | None],
     method: str,
-    tau_max: float,
+    window: tuple[float, float],
+    kstar_fraction: float,
     bunch_size: int,
     keep_components: bool,
 ) -> Iterator[dict[Hashable, RateSample]]:
@@ -175,7 +191,7 @@ def _shared_chunks(
     union of the events accepted by any model.
     """
     if method == "peaked":
-        domain = d02kkpipi.peaked_phase_space_generator(model.model)
+        domain = phase_space_proposal(model.model, kstar_fraction)
     else:
         domain = d02kkpipi.phase_space_generator(model.model)
     seed_domain, seed_rng = _seeds(seed, 2)
@@ -184,7 +200,7 @@ def _shared_chunks(
     while min(counts.values()) < size:
         sample = domain.generate(bunch_size, rng_domain)
         p = from_sample(sample)
-        tau = _decay_times(bunch_size, tau_max, rng)
+        tau = truncated_exponential(bunch_size, *window, rng)
         seed_acceptance = rng.integers(2**63)  # the same for every model
         indices = {}
         for key, acceptance in acceptances.items():
@@ -233,6 +249,8 @@ def shared_normalisation_moments(
     *,
     method: str = "peaked",
     tau_max: float = 20.0,
+    tau_min: float = 0.0,
+    kstar_fraction: float = 0.0,
     bunch_size: int = 200_000,
     order: int = ORDER,
     components: bool = False,
@@ -247,7 +265,15 @@ def shared_normalisation_moments(
         raise ValueError(msg)
     totals: dict[Hashable, NormMoments] = {}
     for bunch in _shared_chunks(
-        model, size, seed, acceptances, method, tau_max, bunch_size, components
+        model,
+        size,
+        seed,
+        acceptances,
+        method,
+        (tau_min, tau_max),
+        kstar_fraction,
+        bunch_size,
+        components,
     ):
         for key, sample in bunch.items():
             moments = NormMoments.from_sample(
@@ -266,6 +292,8 @@ def normalisation_moments(
     method: str = "peaked",
     generator: MixingGenerator | None = None,
     tau_max: float = 20.0,
+    tau_min: float = 0.0,
+    kstar_fraction: float = 0.0,
     bunch_size: int = 200_000,
     order: int = ORDER,
     components: bool = False,
@@ -293,6 +321,8 @@ def normalisation_moments(
         {None: acceptance},
         method=method,
         tau_max=tau_max,
+        tau_min=tau_min,
+        kstar_fraction=kstar_fraction,
         bunch_size=bunch_size,
         order=order,
         components=components,

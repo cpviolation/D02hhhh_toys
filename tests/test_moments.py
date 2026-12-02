@@ -178,7 +178,7 @@ def test_v_factor_predicts_the_spread_of_fits(subset_model):
     from d02hhhh_toys.fit import PARAMETERS, fit
     from d02hhhh_toys.generate import AmplitudeSampler, MixingGenerator
     from d02hhhh_toys.model import from_sample
-    from d02hhhh_toys.normalisation import _decay_times
+    from d02hhhh_toys.timeevolution import truncated_exponential
     from d02hhhh_toys.variance import variance_budget
 
     acceptance = LHCbAcceptance(AcceptanceConfig())
@@ -207,7 +207,7 @@ def test_v_factor_predicts_the_spread_of_fits(subset_model):
     p = from_sample(sample)
     a, abar = subset_model.amplitudes(p)
     rng = np.random.default_rng(5)
-    tau = _decay_times(k * replicas, 20.0, rng)
+    tau = truncated_exponential(k * replicas, 0.0, 20.0, rng)
     accepted = acceptance.accept(np.repeat(p, replicas, axis=0), tau, rng)
     budget = variance_budget(
         tau.reshape(k, replicas),

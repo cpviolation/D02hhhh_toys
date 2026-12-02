@@ -19,6 +19,7 @@ nav:
       - "Phase 7b: moments and v": notes/moments.md
       - "Phase 8: results": notes/results.md
       - "Phase 9: charge asymmetry": notes/charge_asymmetry.md
+      - "Phase 10: time window": notes/time_window.md
 
 theme:
   name: material

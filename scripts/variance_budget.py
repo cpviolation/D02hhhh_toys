@@ -21,8 +21,9 @@ from tensorwaves.data.rng import NumpyUniformRNG
 from d02hhhh_toys.acceptance import LHCbAcceptance
 from d02hhhh_toys.fit import PARAMETERS
 from d02hhhh_toys.model import AmplitudeModel, from_sample
-from d02hhhh_toys.normalisation import _decay_times
+from d02hhhh_toys.proposal import phase_space_proposal
 from d02hhhh_toys.study import StudyConfig
+from d02hhhh_toys.timeevolution import truncated_exponential
 from d02hhhh_toys.variance import variance_budget
 
 
@@ -43,7 +44,7 @@ def main() -> None:
     model = AmplitudeModel(chains=config.chains, backend=config.backend)
     acceptance = LHCbAcceptance(config.true_acceptance())
     if config.norm_method == "peaked":
-        domain = d02kkpipi.peaked_phase_space_generator(model.model)
+        domain = phase_space_proposal(model.model, config.kstar_fraction)
     else:
         domain = d02kkpipi.phase_space_generator(model.model)
     rng_domain = NumpyUniformRNG(seed=args.seed)
@@ -64,7 +65,7 @@ def main() -> None:
         t0 = time.perf_counter()
         a, abar = model.amplitudes(p)
         t1 = time.perf_counter()
-        tau = _decay_times(n * m, config.tau_max, rng)
+        tau = truncated_exponential(n * m, config.tau_min, config.tau_max, rng)
         accepted = acceptance.accept(np.repeat(p, m, axis=0), tau, rng)
         t2 = time.perf_counter()
         cost["amplitudes"] += t1 - t0

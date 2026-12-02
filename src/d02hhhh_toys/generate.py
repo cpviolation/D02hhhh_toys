@@ -3,9 +3,9 @@ r"""Toy generation of tagged :math:`D^0` and :math:`\bar{D}^0` decays with mixin
 Two steps:
 
 1. :class:`AmplitudeSampler` draws events from :math:`|A_f(p)|^2` without mixing. The
-   candidates come from ``aman_examples.d02kkpipi.peaked_phase_space_generator``, which
-   is phase space times a known density ratio :math:`r(p)` peaked at the
-   :math:`\phi`, :math:`\rho` and :math:`\omega`. They are accepted with probability
+   candidates come from :func:`.proposal.phase_space_proposal`, which is phase space
+   times a known density ratio :math:`r(p)` peaked at the :math:`\phi`, :math:`\rho`,
+   :math:`\omega` and, with ``kstar_fraction`` > 0, the :math:`K^*(892)^0`. They are accepted with probability
    :math:`|A_f|^2 / (r M)`, where the maximum :math:`M` is estimated once on a large
    sample and multiplied by a safety factor. An event above :math:`M` raises
    :class:`MaximumExceededError`; the maximum is never raised silently.
@@ -15,7 +15,7 @@ Two steps:
    .. math::
 
        q(\tau, p) \propto \tfrac{1}{2}\left(|A_f(p)|^2 + |\bar{A}_f(p)|^2\right) e^{-\tau},
-       \qquad 0 \le \tau < \tau_\mathrm{max}.
+       \qquad \tau_\mathrm{min} \le \tau < \tau_\mathrm{max}.
 
    Half of the candidates are :math:`|A_f|^2` events. The other half are the CP
    conjugates of :math:`|A_f|^2` events, which are distributed as :math:`|\bar{A}_f|^2`
@@ -47,11 +47,18 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 import numpy as np
-from aman_examples import d02kkpipi
 from tensorwaves.data.rng import NumpyUniformRNG
 
 from d02hhhh_toys.model import cp_conjugate, from_sample
-from d02hhhh_toys.timeevolution import D0, D0BAR, MixingParameters, rate, time_functions
+from d02hhhh_toys.proposal import phase_space_proposal
+from d02hhhh_toys.timeevolution import (
+    D0,
+    D0BAR,
+    MixingParameters,
+    rate,
+    time_functions,
+    truncated_exponential,
+)
 
 if TYPE_CHECKING:
     from d02hhhh_toys.acceptance import LHCbAcceptance
@@ -136,6 +143,12 @@ class AmplitudeSampler:
 
         peak_fractions: Fractions of the :math:`\phi`, :math:`\rho`, :math:`\omega` peaks
             of the candidate generator.
+
+        kstar_fraction: Fraction of the candidates from the :math:`K^*(892)^0`-peaked
+            generator (:func:`.proposal.phase_space_proposal`). It does not change the
+            efficiency at a given ``maximum`` (the mean of :math:`|A_f|^2/r` is the
+            phase-space integral of :math:`|A_f|^2` for any :math:`r`), but it shortens
+            the tail of the weights, so that a lower ``maximum`` is safe.
     """
 
     def __init__(
@@ -148,10 +161,12 @@ class AmplitudeSampler:
         bunch_size: int = 200_000,
         peak_fractions: tuple[float, float, float] = (0.2, 0.2, 0.1),
         maximum: float | None = None,
+        kstar_fraction: float = 0.0,
     ) -> None:
         self.model = model
-        self.domain = d02kkpipi.peaked_phase_space_generator(
-            model.model, peak_fractions
+        self.kstar_fraction = float(kstar_fraction)
+        self.domain = phase_space_proposal(
+            model.model, self.kstar_fraction, peak_fractions
         )
         self.bunch_size = int(bunch_size)
         self.safety = float(safety)
@@ -237,6 +252,10 @@ class MixingGenerator:
         parameters: True mixing parameters.
 
         tau_max: Upper limit of the generated decay times, in units of the lifetime.
+
+        tau_min: Lower limit of the generated decay times. Generating only inside the
+            selection window is the same as generating everything and cutting, because
+            the time dependence enters only through the accept-reject weights.
     """
 
     def __init__(
@@ -245,23 +264,24 @@ class MixingGenerator:
         parameters: MixingParameters,
         *,
         tau_max: float = 20.0,
+        tau_min: float = 0.0,
     ) -> None:
         self.sampler = sampler
         self.parameters = parameters
         self.tau_max = float(tau_max)
+        self.tau_min = float(tau_min)
         self.bound = {tag: self._bound(tag) for tag in (D0, D0BAR)}
 
     def _bound(self, tag: int) -> float:
         z, dz = self.parameters.z_cp, self.parameters.delta_z
-        grid = np.linspace(0, self.tau_max, 2001)
+        grid = np.linspace(self.tau_min, self.tau_max, 2001)
         cosh, sinhc = time_functions(grid, z, dz)
         mixed = abs(z + dz) if tag == D0 else abs(z - dz)
         return float(np.max(2 * (np.abs(cosh) ** 2 + (np.abs(sinhc) * mixed) ** 2)))
 
     def _decay_times(self, size: int, rng: np.random.Generator) -> np.ndarray:
-        """:math:`e^{-\\tau}` truncated to :math:`[0, \\tau_\\mathrm{max})`."""
-        u = rng.uniform(size=size)
-        return -np.log1p(-u * -np.expm1(-self.tau_max))
+        """:math:`e^{-\\tau}` truncated to :math:`[\\tau_\\mathrm{min}, \\tau_\\mathrm{max})`."""
+        return truncated_exponential(size, self.tau_min, self.tau_max, rng)
 
     def _propose(
         self,
