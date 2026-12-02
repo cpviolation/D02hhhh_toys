@@ -103,6 +103,8 @@ def test_shipped_study_configs():
         "window_inflated_no_cpv",
         "resolution_default",
         "resolution_inflated",
+        "resolution_default_refit",
+        "resolution_inflated_refit",
         "smoke",
     ):
         config = StudyConfig.from_yaml(CONFIGS / "study" / f"{name}.yaml")
