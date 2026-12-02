@@ -338,3 +338,15 @@ def test_stored_toys_are_refitted(tmp_path):
     )
     with pytest.raises(ValueError, match="other settings"):
         run_study(other, tmp_path / "third", toys_from=first, log=lambda m: None)
+
+
+def test_report_tables(tmp_path):
+    from d02hhhh_toys.report import report
+
+    config = make_config(n_toys=2, norm_check_parts=0)
+    run_study(config, tmp_path / "a", log=lambda m: None)
+    text = report([str(tmp_path / "a")], ["factorised"])
+    assert "## Closure" in text
+    assert "| factorised | a |" in text
+    assert "ip+5%" not in text
+    assert "10⁻³" in report([str(tmp_path / "a")], absolute=True)

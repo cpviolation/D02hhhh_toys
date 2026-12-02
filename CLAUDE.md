@@ -35,6 +35,13 @@ on each phase go in `docs/notes/`.
   --workers N` (resumable), then `.venv/bin/d02hhhh-toys summarise results/<name>`.
   Add `--store-toys` to keep the toys, and `--toys-from results/<other>` to refit stored
   toys. See `docs/notes/study.md`.
+- Long runs: `scripts/launch_studies.sh NAME...` runs `configs/study/NAME.yaml` in turn,
+  detached and with the toys stored, and creates `results/NAME.DONE` (or `.FAILED`) at the
+  end. Do not poll inside a session: end the turn, and check with
+  `ls results/*.DONE results/*.FAILED` when asked.
+- Tables: `.venv/bin/d02hhhh-toys report results/a [results/b ...] [--scenarios x,y]
+  [--absolute]` prints the closure and shift tables as markdown (several studies are
+  compared row by row). Use it instead of reading `summary.json`.
 - `results/` is a symbolic link to `/data01/gr1/lhcb/mmartinelli/D02hhhh_toys/output`
   (large outputs, not in git). In a new clone, make it with
   `.venv/bin/d02hhhh-toys setup <folder>` (`--move`, `--force`: see `workspace.py`).
