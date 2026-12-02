@@ -1,0 +1,28 @@
+# Phase 12: as window_inflated.yaml, with a per-track momentum resolution in the data (C23).
+# The amplitudes of the data are evaluated at the reconstructed points (smeared lab
+# momenta, then a D0 mass constraint), and the fit does not convolve them. Shifts are
+# relative to the closure (no resolution, the same toys). Run with --store-toys.
+name: ps_resolution_inflated
+truth: {x_cp_mix: 0.03, y_cp_mix: 0.025, dx_mix: 0.005, dy_mix: -0.003}
+n_per_tag: 100000
+n_norm: 40000000
+n_toys: 100
+seed: 20261207
+acceptance: ../acceptance/base.yaml
+backend: numpy
+norm_method: peaked
+tau_min: 1.0
+tau_max: 10.0
+# |A|^2/r ceiling: the largest of 4e6 candidates is 3.05 with kstar_fraction 0.2 (Phase 10)
+kstar_fraction: 0.2
+sampler_maximum: 5.0
+# sigma_p/p = a (+) b p, sigma_theta = theta_a (+) theta_b / p, at scale 1 (C23)
+momentum_resolution_model: {a: 0.005, b_per_gev: 5.0e-5, theta_a_mrad: 0.3, theta_b_mrad_gev: 1.0}
+scenarios:
+  - {name: closure, mode: full}
+  # the normalisation is reconstructed like the data (as fully simulated events)
+  - {name: momentum_nominal, mode: full, momentum_resolution: 1.0}
+  - {name: momentum_x2, mode: full, momentum_resolution: 2.0}
+  - {name: momentum_no_constraint, mode: full, momentum_resolution: 1.0, mass_constraint: false}
+  # the normalisation keeps the true kinematics (P8c B)
+  - {name: momentum_norm_unsmeared, mode: full, momentum_resolution: 1.0, norm_resolution: false}

@@ -619,9 +619,18 @@ class LHCbAcceptance:
         return np.hypot(lab.flight[:, 0], lab.flight[:, 1]) < rho_max
 
     def accept(
-        self, events: np.ndarray, tau: np.ndarray, rng: np.random.Generator
-    ) -> np.ndarray:
-        """Whether each event passes: all daughters reconstructed, the offline IPχ² requirement, the decay vertex inside the foil and HLT1."""
+        self,
+        events: np.ndarray,
+        tau: np.ndarray,
+        rng: np.random.Generator,
+        *,
+        return_lab: bool = False,
+    ) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
+        """Whether each event passes: all daughters reconstructed, the offline IPχ² requirement, the decay vertex inside the foil and HLT1.
+
+        With ``return_lab``, also the laboratory four-momenta ``(n_passed, 4, 4)`` of the
+        events that pass (for the momentum resolution); the random numbers are the same.
+        """
         lab = self.lab_event(events, tau, rng)
         passed = self.offline(lab) & self.inside_foil(lab)
         # HLT1 only for the events that passed so far, with its own random numbers
@@ -629,4 +638,6 @@ class LHCbAcceptance:
         # unchanged (common random numbers across scenarios)
         hlt1_rng = np.random.default_rng(rng.integers(2**63))
         passed[passed] = self.hlt1(lab.select(passed), hlt1_rng)
+        if return_lab:
+            return passed, lab.momenta[passed]
         return passed
