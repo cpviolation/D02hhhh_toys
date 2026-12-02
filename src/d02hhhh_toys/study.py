@@ -19,8 +19,16 @@ scenario has:
 
 - ``overrides`` of the analyst's acceptance model with respect to the truth, which
   mimic data/simulation differences (:meth:`.AcceptanceConfig.with_overrides`).
+- a ``time_resolution`` :math:`\sigma_t` (in lifetimes) of the *data*: the fitted decay
+  time is :math:`\tau_\mathrm{true} + \sigma_t z`, and the window
+  :math:`[\tau_\min, \tau_\max)` is a cut on it. The fit never models the resolution
+  (C22): the normalisation is the same as without it, so the shift is the bias of
+  ignoring it. The draws :math:`z \sim N(0, 1)` are fixed per toy and event, so the
+  scenarios differ only by :math:`\sigma_t`. When a scenario has a resolution, the true
+  decay times are generated in :meth:`StudyConfig.generation_window`, wider by
+  ``resolution_margin`` times the largest :math:`\sigma_t`.
 
-The scenario named ``closure`` must be ``full`` without overrides.
+The scenario named ``closure`` must be ``full`` without overrides or resolution.
 
 **Common random numbers.** Every scenario's normalisation sample uses the same seed,
 so the scenarios differ only by their acceptance model. The emulator draws its random
@@ -94,10 +102,14 @@ class Scenario:
     name: str
     mode: str = "full"
     overrides: dict[str, Any] = field(default_factory=dict)
+    time_resolution: float = 0.0  # sigma_t of the data, in lifetimes; not in the fit
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
             msg = f"Scenario {self.name!r}: unknown mode {self.mode!r} (known: {MODES})"
+            raise ValueError(msg)
+        if self.time_resolution < 0:
+            msg = f"Scenario {self.name!r}: time_resolution must be >= 0"
             raise ValueError(msg)
 
 
@@ -123,6 +135,7 @@ class StudyConfig:
     sampler_maximum: float | None = None  # fixed |A|^2/r maximum (None: estimate)
     norm_check_parts: int = 4  # K of the normalisation-offset check (0: none)
     norm_chunk: int = 250_000  # accepted normalisation events per chunk (parallel unit)
+    resolution_margin: float = 5.0  # true-tau window: wider by this many sigma_t (C22)
     base_dir: str = "."
 
     def __post_init__(self) -> None:
@@ -140,8 +153,20 @@ class StudyConfig:
             msg = f"Duplicate scenario names: {names}"
             raise ValueError(msg)
         closure = [s for s in self.scenarios if s.name == CLOSURE]
-        if not closure or closure[0].mode != "full" or closure[0].overrides:
-            msg = f"The study needs a {CLOSURE!r} scenario with mode 'full' and no overrides"
+        if (
+            not closure
+            or closure[0].mode != "full"
+            or closure[0].overrides
+            or closure[0].time_resolution
+        ):
+            msg = (
+                f"The study needs a {CLOSURE!r} scenario with mode 'full',"
+                " no overrides and no time resolution"
+            )
+            raise ValueError(msg)
+        if self.max_time_resolution and self.norm_method == "proposal":
+            # that normalisation reuses the toy generator, whose window is then wider
+            msg = "norm_method 'proposal' cannot be used with a time resolution"
             raise ValueError(msg)
         unknown = set(self.truth) - set(PARAMETERS)
         if unknown:
@@ -158,6 +183,15 @@ class StudyConfig:
     @property
     def parameters(self) -> MixingParameters:
         return MixingParameters(**self.truth)
+
+    @property
+    def max_time_resolution(self) -> float:
+        return max(s.time_resolution for s in self.scenarios)
+
+    def generation_window(self) -> tuple[float, float]:
+        """Window of the true decay times: the selection window, wider by ``resolution_margin`` times the largest resolution."""
+        margin = self.resolution_margin * self.max_time_resolution
+        return max(self.tau_min - margin, 0.0), self.tau_max + margin
 
     def true_acceptance(self) -> AcceptanceConfig:
         return AcceptanceConfig.from_yaml(Path(self.base_dir) / self.acceptance)
@@ -374,17 +408,18 @@ TOYS_DIR = "toys"
 
 def generation_key(config: StudyConfig) -> dict[str, Any]:
     """Everything that determines the toys of ``config``: toys with equal keys are equal."""
+    tau_min, tau_max = config.generation_window()
     return {
         "seed": config.seed,
         "n_per_tag": config.n_per_tag,
         "truth": dict(config.truth),
-        "tau_max": config.tau_max,
+        "tau_max": tau_max,
         "chains": config.chains,
         "sampler_safety": config.sampler_safety,
         "sampler_maximum": config.sampler_maximum,
         "acceptance": config.true_acceptance().to_dict(),
         # only when set, so that toys stored before these options still match
-        **({"tau_min": config.tau_min} if config.tau_min else {}),
+        **({"tau_min": tau_min} if tau_min else {}),
         **({"kstar_fraction": config.kstar_fraction} if config.kstar_fraction else {}),
     }
 
@@ -440,6 +475,41 @@ def load_toy(path: str | Path, index: int, key: dict[str, Any]) -> dict[int, Toy
 _TAG_NAMES = {D0: "d0", D0BAR: "d0bar"}
 
 
+def resolution_draws(
+    config: StudyConfig, index: int, toys: dict[int, ToySample]
+) -> dict[int, np.ndarray]:
+    """The standard-normal draws :math:`z` of the decay-time resolution of toy ``index``, one per event and tag.
+
+    They have their own seed, so the toys themselves do not change.
+    """
+    seeds = np.random.SeedSequence([config.seed, 2, index]).spawn(2)
+    return {
+        tag: np.random.default_rng(seed).standard_normal(len(toys[tag]))
+        for tag, seed in zip((D0, D0BAR), seeds, strict=True)
+    }
+
+
+def measured_data(
+    config: StudyConfig,
+    toys: dict[int, ToySample],
+    sigma: float,
+    draws: dict[int, np.ndarray] | None,
+) -> dict[int, RateSample]:
+    r"""The data of a scenario with resolution ``sigma``: :math:`\tau = \tau_\mathrm{true} + \sigma z`, cut to :math:`[\tau_\min, \tau_\max)`.
+
+    Without a resolution and with the true decay times generated in the selection window,
+    the toys are used as they are.
+    """
+    if sigma == 0 and config.generation_window() == (config.tau_min, config.tau_max):
+        return {tag: RateSample.from_toy(toy) for tag, toy in toys.items()}
+    data = {}
+    for tag, toy in toys.items():
+        tau = toy.tau + sigma * draws[tag] if sigma else toy.tau
+        keep = (tau >= config.tau_min) & (tau < config.tau_max)
+        data[tag] = RateSample(tau[keep], toy.amplitude[keep], toy.amplitude_bar[keep])
+    return data
+
+
 def run_toy(index: int) -> dict[str, Any]:
     """Generate (or read) toy ``index`` and fit it with every scenario (uses the state set by :func:`run_study`)."""
     config: StudyConfig = _STATE["config"]
@@ -464,13 +534,22 @@ def run_toy(index: int) -> dict[str, Any]:
     store = _STATE["store_toys"]
     if store is not None and (source is None or source.parent != store):
         save_toy(toy_path(store, index), index, key, toys)
-    data = {tag: RateSample.from_toy(toy) for tag, toy in toys.items()}
+    draws = (
+        resolution_draws(config, index, toys) if config.max_time_resolution else None
+    )
+    datasets = {
+        sigma: measured_data(config, toys, sigma, draws)
+        for sigma in sorted({s.time_resolution for s in config.scenarios})
+    }
     generated = time.time()
     results = {}
     for scenario in config.scenarios:
         norm = norms[scenario.name]
+        data = datasets[scenario.time_resolution]
         nll = MixingNLL(data, {D0: norm, D0BAR: norm})
         results[scenario.name] = _fit_record(fit(nll, config.parameters))
+        results[scenario.name]["n_data"] = [len(data[D0]), len(data[D0BAR])]
+    data = datasets[0.0]
     parts = []
     for norm in _STATE["closure_parts"]:
         nll = MixingNLL(data, {D0: norm, D0BAR: norm})
@@ -530,8 +609,9 @@ def run_study(
         maximum=config.sampler_maximum,
         kstar_fraction=config.kstar_fraction,
     )
+    tau_min, tau_max = config.generation_window()
     generator = MixingGenerator(
-        sampler, config.parameters, tau_max=config.tau_max, tau_min=config.tau_min
+        sampler, config.parameters, tau_max=tau_max, tau_min=tau_min
     )
     _STATE.update(
         model=model,

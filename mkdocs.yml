@@ -20,6 +20,7 @@ nav:
       - "Phase 8: results": notes/results.md
       - "Phase 9: charge asymmetry": notes/charge_asymmetry.md
       - "Phase 10: time window": notes/time_window.md
+      - "Phase 11: time resolution": notes/time_resolution.md
 
 theme:
   name: material

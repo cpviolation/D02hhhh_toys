@@ -1,0 +1,32 @@
+# Phase 11 cross-check: the toys of resolution_default refitted with the data/simulation
+# differences and no resolution, to compare their shifts with Phase 10 (window_default)
+# on other toys. resolution_0.06 keeps the generation window [0.7, 10.3), so the stored
+# toys match. Run with --toys-from results/resolution_default.
+name: resolution_default_refit
+truth: {x_cp_mix: 0.004, y_cp_mix: 0.006, dx_mix: 0.0, dy_mix: 0.0}
+n_per_tag: 115000  # 87% fall inside [1, 10): about 1.0e5 per tag, as in Phase 10
+n_norm: 40000000
+n_toys: 100
+seed: 20261204
+acceptance: ../acceptance/base.yaml
+backend: numpy
+norm_method: peaked
+tau_min: 1.0
+tau_max: 10.0
+# |A|^2/r ceiling: the largest of 4e6 candidates is 3.05 with kstar_fraction 0.2 (Phase 10)
+kstar_fraction: 0.2
+sampler_maximum: 5.0
+scenarios:
+  - {name: closure, mode: full}
+  - {name: resolution_0.06, mode: full, time_resolution: 0.06}
+  # data/simulation differences, without the resolution
+  - {name: ip_resolution_+5%, mode: full, overrides: {ip_resolution.scale: 1.05}}
+  - {name: ip_resolution_-5%, mode: full, overrides: {ip_resolution.scale: 0.95}}
+  - name: ipchi2_cut_+0.5
+    mode: full
+    overrides:
+      hlt1:
+        mode: any
+        lines: [{kind: two_track, name: two_track, track_ipchi2_min: 4.5}]
+  - {name: softer_d0_pt, mode: full, overrides: {production.pt_scale: 2.3}}
+  - {name: slower_tracking_turn_on, mode: full, overrides: {tracking.width: 2.0}}

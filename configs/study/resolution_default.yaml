@@ -1,0 +1,38 @@
+# Phase 11: as window_default.yaml, with a Gaussian decay-time resolution in the data (C22).
+# The fit ignores the resolution: every scenario uses the Phase 10 normalisation, and its
+# data are tau_true + sigma_t z cut to [1, 10). The true decay times are generated in
+# [1 - 5 sigma_max, 10 + 5 sigma_max) = [0.7, 10.3). Shifts are relative to the closure
+# (sigma_t = 0, the same toys), so each one is the effect of the resolution. The
+# data/simulation differences are run with sigma_t = 0.05: compare with resolution_0.05.
+# Run with --store-toys.
+name: resolution_default
+truth: {x_cp_mix: 0.004, y_cp_mix: 0.006, dx_mix: 0.0, dy_mix: 0.0}
+n_per_tag: 115000  # 87% fall inside [1, 10): about 1.0e5 per tag, as in Phase 10
+n_norm: 40000000
+n_toys: 100
+seed: 20261204
+acceptance: ../acceptance/base.yaml
+backend: numpy
+norm_method: peaked
+tau_min: 1.0
+tau_max: 10.0
+# |A|^2/r ceiling: the largest of 4e6 candidates is 3.05 with kstar_fraction 0.2 (Phase 10)
+kstar_fraction: 0.2
+sampler_maximum: 5.0
+scenarios:
+  - {name: closure, mode: full}
+  - {name: resolution_0.04, mode: full, time_resolution: 0.04}
+  - {name: resolution_0.05, mode: full, time_resolution: 0.05}
+  - {name: resolution_0.06, mode: full, time_resolution: 0.06}
+  # data/simulation differences, with the resolution
+  - {name: ip_resolution_+5%, mode: full, time_resolution: 0.05, overrides: {ip_resolution.scale: 1.05}}
+  - {name: ip_resolution_-5%, mode: full, time_resolution: 0.05, overrides: {ip_resolution.scale: 0.95}}
+  - name: ipchi2_cut_+0.5
+    mode: full
+    time_resolution: 0.05
+    overrides:
+      hlt1:
+        mode: any
+        lines: [{kind: two_track, name: two_track, track_ipchi2_min: 4.5}]
+  - {name: softer_d0_pt, mode: full, time_resolution: 0.05, overrides: {production.pt_scale: 2.3}}
+  - {name: slower_tracking_turn_on, mode: full, time_resolution: 0.05, overrides: {tracking.width: 2.0}}
