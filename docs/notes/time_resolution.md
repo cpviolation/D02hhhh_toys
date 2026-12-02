@@ -82,10 +82,30 @@ In units of σ_stat; paired errors are 0.01σ.
   acceptance.
 - **Δx** of the data/simulation differences is as in Phase 10 to within 0.1σ, but two
   differences exceed the paired errors: `softer_d0_pt` (realistic) +0.11 against +0.02,
-  and `slower_tracking_turn_on` (inflated) −0.02 against +0.05. The two phases have
-  different toys and normalisation samples, so the shifts carry different
-  normalisation offsets (σ_norm ≈ 0.06 for Δx), which the paired errors do not include.
-  Refitting the Phase 10 toys with these scenarios (`--toys-from`) would settle it.
+  and `slower_tracking_turn_on` (inflated) −0.02 against +0.05. See the cross-check below.
+
+### Cross-check: the same toys without resolution
+
+The Phase 10 toys cannot be refitted with a resolution (they hold no events with a true τ
+outside [1, 10)). Instead the Phase 11 toys were refitted with the data/simulation
+differences and no resolution (`configs/study/resolution_{default,inflated}_refit.yaml`,
+`--toys-from`): the toys and normalisation samples of Phase 11, the scenarios of Phase 10.
+
+| Scenario (realistic) | y_CP refit | y_CP Phase 11 | y_CP Phase 10 | Δx refit | Δx Phase 11 | Δx Phase 10 |
+|---|---|---|---|---|---|---|
+| `ip_resolution_+5%` | +1.11 | +0.98 | +1.15 | +0.01 | +0.01 | −0.02 |
+| `ip_resolution_-5%` | −1.12 | −1.25 | −1.09 | +0.01 | +0.02 | +0.02 |
+| `ipchi2_cut_+0.5` | +1.29 | +1.16 | +1.34 | +0.00 | +0.01 | −0.03 |
+| `softer_d0_pt` | +1.92 | +1.79 | +1.95 | +0.11 | +0.11 | +0.02 |
+| `slower_tracking_turn_on` | −0.22 | −0.36 | −0.25 | +0.02 | +0.02 | −0.01 |
+
+- **y_CP:** the refit is within 0.1σ of Phase 10 and about 0.13σ above Phase 11 in every
+  row: the difference between Phase 11 and the others is the resolution alone. The inflated
+  truth behaves the same way (differences of 0.09–0.12σ in y_CP).
+- **Δx:** the refit reproduces Phase 11, not Phase 10 (`softer_d0_pt` +0.11 in both, against
+  +0.02). The gap with Phase 10 therefore comes from the toys and the normalisation sample,
+  not from the resolution. These Δx shifts of 0.1σ are within the sample-to-sample
+  variation, as σ_norm ≈ 0.06 suggested, and the paired errors do not include it.
 
 ## Conclusion
 
