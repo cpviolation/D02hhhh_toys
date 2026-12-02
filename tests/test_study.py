@@ -10,6 +10,7 @@ import pytest
 
 from conftest import SUBSET
 from d02hhhh_toys.acceptance import LHCbAcceptance
+from d02hhhh_toys.generate import ToySample
 from d02hhhh_toys.moments import decay_time_moments
 from d02hhhh_toys.normalisation import normalisation_moments, normalisation_sample
 from d02hhhh_toys.study import (
@@ -18,10 +19,13 @@ from d02hhhh_toys.study import (
     StudyConfig,
     base_chunks,
     base_moments,
+    generation_key,
     load_moments,
+    measured_data,
     norm_chunks,
     norm_offset,
     read_records,
+    resolution_draws,
     run_study,
     save_moments,
     scenario_normalisation,
@@ -97,12 +101,83 @@ def test_shipped_study_configs():
         "window_default",
         "window_inflated",
         "window_inflated_no_cpv",
+        "resolution_default",
+        "resolution_inflated",
         "smoke",
     ):
         config = StudyConfig.from_yaml(CONFIGS / "study" / f"{name}.yaml")
         truth = config.true_acceptance()
         for scenario in config.scenarios:
             truth.with_overrides(scenario.overrides)  # every override applies
+
+
+RESOLUTION_SCENARIOS = [
+    {"name": CLOSURE, "mode": "full"},
+    {"name": "res", "mode": "full", "time_resolution": 0.05},
+    {"name": "res_wide", "mode": "full", "time_resolution": 0.06},
+]
+
+
+def test_resolution_config():
+    with pytest.raises(ValueError, match="closure"):
+        make_config(
+            scenarios=[{"name": CLOSURE, "mode": "full", "time_resolution": 0.05}]
+        )
+    with pytest.raises(ValueError, match="time_resolution"):
+        Scenario("x", time_resolution=-0.1)
+    with pytest.raises(ValueError, match="proposal"):
+        make_config(scenarios=RESOLUTION_SCENARIOS, norm_method="proposal")
+    plain = make_config(tau_min=1.0, tau_max=10.0)
+    assert plain.generation_window() == (1.0, 10.0)
+    config = make_config(tau_min=1.0, tau_max=10.0, scenarios=RESOLUTION_SCENARIOS)
+    # 5 sigma_t of the largest resolution on each side (C22)
+    np.testing.assert_allclose(config.generation_window(), (0.7, 10.3))
+    assert make_config(scenarios=RESOLUTION_SCENARIOS).generation_window()[0] == 0.0
+    # the toys of a study without resolution keep their key; a wider window changes it
+    assert generation_key(plain)["tau_min"] == 1.0
+    assert generation_key(config) != generation_key(plain)
+
+
+def _fake_toys(n=10_000, seed=1):
+    rng = np.random.default_rng(seed)
+    return {
+        tag: ToySample(
+            tag,
+            np.zeros((n, 4, 4)),
+            rng.uniform(0.7, 10.3, n),
+            rng.normal(size=n) + 0j,
+            rng.normal(size=n) + 0j,
+        )
+        for tag in (1, -1)
+    }
+
+
+def test_measured_decay_times():
+    config = make_config(tau_min=1.0, tau_max=10.0, scenarios=RESOLUTION_SCENARIOS)
+    toys = _fake_toys()
+    draws = resolution_draws(config, 4, toys)
+    again = resolution_draws(config, 4, toys)
+    for tag, toy in toys.items():
+        np.testing.assert_array_equal(draws[tag], again[tag])
+        assert len(draws[tag]) == len(toy)
+        assert abs(draws[tag].std() - 1) < 0.03
+    assert not np.array_equal(draws[1], resolution_draws(config, 5, toys)[1])
+    ideal = measured_data(config, toys, 0.0, draws)
+    smeared = measured_data(config, toys, 0.05, draws)
+    for tag, toy in toys.items():
+        inside = (toy.tau >= 1.0) & (toy.tau < 10.0)
+        np.testing.assert_array_equal(ideal[tag].tau, toy.tau[inside])
+        tau = toy.tau + 0.05 * draws[tag]
+        keep = (tau >= 1.0) & (tau < 10.0)
+        np.testing.assert_array_equal(smeared[tag].tau, tau[keep])
+        np.testing.assert_array_equal(smeared[tag].amplitude, toy.amplitude[keep])
+        np.testing.assert_array_equal(
+            smeared[tag].amplitude_bar, toy.amplitude_bar[keep]
+        )
+    # without a resolution and a wider window, the toys are used as they are
+    plain = make_config(tau_min=1.0, tau_max=10.0)
+    (same,) = measured_data(plain, {1: toys[1]}, 0.0, None).values()
+    assert same.tau is toys[1].tau
 
 
 @pytest.fixture(scope="module")
@@ -305,6 +380,35 @@ def test_run_study_in_a_window(tmp_path):
             toys_from=tmp_path,
             log=lambda m: None,
         )
+
+
+def test_run_study_with_resolution(tmp_path):
+    """True decay times in the wider window; each scenario cuts on its own measured time."""
+    config = make_config(
+        tau_min=1.0,
+        tau_max=10.0,
+        n_toys=1,
+        norm_check_parts=0,
+        scenarios=RESOLUTION_SCENARIOS,
+    )
+    run_study(config, tmp_path, store_toys=True, log=lambda m: None)
+    toy = np.load(tmp_path / "toys" / "toy_00000.npz")
+    for tag in ("d0", "d0bar"):
+        assert 0.7 <= toy[f"{tag}_tau"].min() < 1.0
+        assert toy[f"{tag}_tau"].max() < 10.3
+    # the normalisation ignores the resolution: the same as the closure's
+    closure = load_moments(tmp_path / "norm" / f"{CLOSURE}.npz")
+    res = load_moments(tmp_path / "norm" / "res.npz")
+    np.testing.assert_array_equal(closure.tau_powers, res.tau_powers)
+    (record,) = read_records(tmp_path)
+    n_closure = record["results"][CLOSURE]["n_data"]
+    assert all(n < config.n_per_tag for n in n_closure)
+    assert n_closure == [
+        int(((toy[f"{t}_tau"] >= 1.0) & (toy[f"{t}_tau"] < 10.0)).sum())
+        for t in ("d0", "d0bar")
+    ]
+    assert record["results"]["res"]["n_data"] != n_closure
+    assert all(r["valid"] for r in record["results"].values())
 
 
 def test_stored_toys_are_refitted(tmp_path):

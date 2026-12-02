@@ -8,7 +8,7 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 [aman-examples](https://github.com/cpviolation/aman-examples) at tag `0.1.0`.
 
 !!! success "No open decisions"
-    P4–P6 were confirmed on 2026-11-27 as C17–C19. See [Decisions](decisions.md).
+    P7 (decay-time resolution) was confirmed on 2026-12-02 as C22. See [Decisions](decisions.md).
 
 ## Status
 
@@ -26,6 +26,7 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 | 8 | Validation and first results | done ([#4](https://github.com/cpviolation/D02hhhh_toys/pull/4)) | [results](notes/results.md) |
 | 9 | Charge-asymmetric acceptance | done ([#6](https://github.com/cpviolation/D02hhhh_toys/pull/6)) | [charge asymmetry](notes/charge_asymmetry.md) |
 | 10 | Decay-time window [1, 10) and faster generation | done ([#7](https://github.com/cpviolation/D02hhhh_toys/pull/7)) | [time window](notes/time_window.md) |
+| 11 | Decay-time resolution (ignored by the fit) | in progress | [decisions](decisions.md) (C22) |
 
 The full plan is in the [study plan](TOY_STUDY_PLAN.md).
 [Decisions](decisions.md) lists where the code departs from it.
