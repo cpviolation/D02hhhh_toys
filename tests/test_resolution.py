@@ -44,11 +44,11 @@ def lab_sample(subset_model, acceptance):
 
 def test_resolution_widths():
     res = MomentumResolution()
-    # 0.5% at low momentum, 1.1% at 200 GeV; 0.3 mrad at high momentum
+    # 0.5% at low momentum, 1.1% at 200 GeV; 0.1 mrad at high momentum
     np.testing.assert_allclose(res.sigma_p(np.array([1.0])) / 1.0, 0.005, rtol=1e-3)
     np.testing.assert_allclose(res.sigma_p(np.array([200.0])) / 200, 0.0112, rtol=0.01)
-    np.testing.assert_allclose(res.sigma_theta(np.array([1e4])), 3e-4, rtol=1e-3)
-    np.testing.assert_allclose(res.sigma_theta(np.array([1.0])), 1.044e-3, rtol=1e-3)
+    np.testing.assert_allclose(res.sigma_theta(np.array([1e4])), 1e-4, rtol=1e-3)
+    np.testing.assert_allclose(res.sigma_theta(np.array([1.0])), 1.005e-3, rtol=1e-3)
     assert MomentumResolution(scale=2).sigma_p(np.array([10.0])) == pytest.approx(
         2 * res.sigma_p(np.array([10.0]))[0]
     )

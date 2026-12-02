@@ -17,7 +17,7 @@ tau_max: 10.0
 kstar_fraction: 0.2
 sampler_maximum: 5.0
 # sigma_p/p = a (+) b p, sigma_theta = theta_a (+) theta_b / p, at scale 1 (C23)
-momentum_resolution_model: {a: 0.005, b_per_gev: 5.0e-5, theta_a_mrad: 0.3, theta_b_mrad_gev: 1.0}
+momentum_resolution_model: {a: 0.005, b_per_gev: 5.0e-5, theta_a_mrad: 0.1, theta_b_mrad_gev: 1.0}
 scenarios:
   - {name: closure, mode: full}
   # the normalisation is reconstructed like the data (as fully simulated events)

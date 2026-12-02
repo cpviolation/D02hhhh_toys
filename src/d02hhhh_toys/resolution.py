@@ -39,7 +39,7 @@ class MomentumResolution:
 
     a: float = 0.005  # sigma_p / p, constant term
     b_per_gev: float = 5e-5  # sigma_p / p, term proportional to p
-    theta_a_mrad: float = 0.3
+    theta_a_mrad: float = 0.1
     theta_b_mrad_gev: float = 1.0
     scale: float = 1.0
     mass_constraint: bool = True
