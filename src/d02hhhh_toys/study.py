@@ -28,6 +28,15 @@ scenario has:
   decay times are generated in :meth:`StudyConfig.generation_window`, wider by
   ``resolution_margin`` times the largest :math:`\sigma_t`.
 
+- a ``momentum_resolution`` scale :math:`s` of the per-track momentum resolution of the
+  *data* (C23; 0: none, 1: the study's ``momentum_resolution_model``), with or without
+  the :math:`D^0` ``mass_constraint`` (:mod:`.resolution`). The amplitudes of the data
+  are evaluated at the reconstructed points, and the fit does not convolve them with the
+  resolution. With ``norm_resolution`` (the default) the normalisation sample is
+  reconstructed in the same way, as fully simulated events would be; without it, it
+  keeps the true kinematics. The draws are fixed per toy, track and event, and need the
+  laboratory momenta, which the toys then store. Only ``mode: full``.
+
 The scenario named ``closure`` must be ``full`` without overrides or resolution.
 
 **Common random numbers.** Every scenario's normalisation sample uses the same seed,
@@ -91,6 +100,7 @@ from d02hhhh_toys.normalisation import (
     normalisation_moments,
     shared_normalisation_moments,
 )
+from d02hhhh_toys.resolution import MomentumResolution, reconstruct
 from d02hhhh_toys.timeevolution import D0, D0BAR, MixingParameters
 
 MODES = ("full", "factorised", "ignore_time", "ignore_ps", "none")
@@ -103,6 +113,9 @@ class Scenario:
     mode: str = "full"
     overrides: dict[str, Any] = field(default_factory=dict)
     time_resolution: float = 0.0  # sigma_t of the data, in lifetimes; not in the fit
+    momentum_resolution: float = 0.0  # scale of the study's momentum resolution (C23)
+    mass_constraint: bool = True  # D0 mass constraint after the momentum smearing
+    norm_resolution: bool = True  # reconstruct the normalisation sample the same way
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
@@ -111,6 +124,19 @@ class Scenario:
         if self.time_resolution < 0:
             msg = f"Scenario {self.name!r}: time_resolution must be >= 0"
             raise ValueError(msg)
+        if self.momentum_resolution < 0:
+            msg = f"Scenario {self.name!r}: momentum_resolution must be >= 0"
+            raise ValueError(msg)
+        if self.momentum_resolution and self.mode != "full":
+            msg = f"Scenario {self.name!r}: momentum_resolution needs mode 'full'"
+            raise ValueError(msg)
+
+    @property
+    def data_key(self) -> tuple[float, float, bool]:
+        """What determines the scenario's data: (time resolution, momentum resolution, mass constraint)."""
+        if not self.momentum_resolution:
+            return (self.time_resolution, 0.0, True)
+        return (self.time_resolution, self.momentum_resolution, self.mass_constraint)
 
 
 @dataclass
@@ -136,6 +162,8 @@ class StudyConfig:
     norm_check_parts: int = 4  # K of the normalisation-offset check (0: none)
     norm_chunk: int = 250_000  # accepted normalisation events per chunk (parallel unit)
     resolution_margin: float = 5.0  # true-tau window: wider by this many sigma_t (C22)
+    # per-track momentum resolution at scale 1 (C23): MomentumResolution fields
+    momentum_resolution_model: dict[str, float] = field(default_factory=dict)
     base_dir: str = "."
 
     def __post_init__(self) -> None:
@@ -158,6 +186,7 @@ class StudyConfig:
             or closure[0].mode != "full"
             or closure[0].overrides
             or closure[0].time_resolution
+            or closure[0].momentum_resolution
         ):
             msg = (
                 f"The study needs a {CLOSURE!r} scenario with mode 'full',"
@@ -183,6 +212,19 @@ class StudyConfig:
     @property
     def parameters(self) -> MixingParameters:
         return MixingParameters(**self.truth)
+
+    @property
+    def uses_momentum_resolution(self) -> bool:
+        return any(s.momentum_resolution for s in self.scenarios)
+
+    def momentum_resolution(
+        self, scale: float, mass_constraint: bool
+    ) -> MomentumResolution:
+        return MomentumResolution(
+            **self.momentum_resolution_model,
+            scale=scale,
+            mass_constraint=mass_constraint,
+        )
 
     @property
     def max_time_resolution(self) -> float:
@@ -212,11 +254,28 @@ def acceptance_key(overrides: dict[str, Any]) -> str:
     return json.dumps(overrides, sort_keys=True)
 
 
+SMEARED = "smeared:"
+
+
+def norm_key(scenario: Scenario) -> str:
+    """Key of the base sample of a scenario with an acceptance: :func:`acceptance_key`, or with the prefix :data:`SMEARED` if its normalisation is reconstructed with a momentum resolution."""
+    if scenario.momentum_resolution and scenario.norm_resolution:
+        return SMEARED + json.dumps(
+            {
+                "overrides": scenario.overrides,
+                "scale": scenario.momentum_resolution,
+                "mass_constraint": scenario.mass_constraint,
+            },
+            sort_keys=True,
+        )
+    return acceptance_key(scenario.overrides)
+
+
 def base_keys(scenario: Scenario) -> list[str]:
     """The base samples a scenario is derived from."""
     if scenario.mode == "none":
         return [NO_ACCEPTANCE]
-    keys = [acceptance_key(scenario.overrides)]
+    keys = [norm_key(scenario)]
     if scenario.mode == "ignore_ps":
         keys.append(NO_ACCEPTANCE)
     return keys
@@ -252,12 +311,30 @@ def base_chunks(
     seed = [config.seed, 1, chunk]
     size = norm_chunks(config)[chunk]
     true = config.true_acceptance()
-    acceptances = {
-        key: None
-        if key == NO_ACCEPTANCE
-        else LHCbAcceptance(true.with_overrides(json.loads(key)))
-        for key in keys
-    }
+    models: dict[
+        str, LHCbAcceptance
+    ] = {}  # one object per acceptance: shared decisions
+    acceptances: dict[str, LHCbAcceptance | None] = {}
+    smearing: dict[str, MomentumResolution] = {}
+    for key in keys:
+        if key == NO_ACCEPTANCE:
+            acceptances[key] = None
+            continue
+        if key.startswith(SMEARED):
+            spec = json.loads(key.removeprefix(SMEARED))
+            overrides = spec["overrides"]
+            smearing[key] = config.momentum_resolution(
+                spec["scale"], spec["mass_constraint"]
+            )
+        else:
+            overrides = json.loads(key)
+        plain = acceptance_key(overrides)
+        if plain not in models:
+            models[plain] = LHCbAcceptance(true.with_overrides(overrides))
+        acceptances[key] = models[plain]
+    if smearing and config.norm_method == "proposal":
+        msg = "norm_method 'proposal' cannot be used with a momentum resolution"
+        raise ValueError(msg)
     if config.norm_method == "proposal":
         return {
             key: normalisation_moments(
@@ -281,6 +358,7 @@ def base_chunks(
         tau_max=config.tau_max,
         tau_min=config.tau_min,
         kstar_fraction=config.kstar_fraction,
+        smearing=smearing,
     )
 
 
@@ -316,7 +394,7 @@ def derive_normalisation(
     if scenario.mode == "none":
         moments = decay_time_moments(config.tau_max, ANALYTIC_ORDER, config.tau_min)
         return bases[NO_ACCEPTANCE].with_decay_time_moments(moments, config.tau_max)
-    sample = bases[acceptance_key(scenario.overrides)]
+    sample = bases[norm_key(scenario)]
     if scenario.mode == "full":
         return sample
     if scenario.mode == "factorised":
@@ -421,6 +499,8 @@ def generation_key(config: StudyConfig) -> dict[str, Any]:
         # only when set, so that toys stored before these options still match
         **({"tau_min": tau_min} if tau_min else {}),
         **({"kstar_fraction": config.kstar_fraction} if config.kstar_fraction else {}),
+        # the same events, but stored with their laboratory momenta
+        **({"lab": True} if config.uses_momentum_resolution else {}),
     }
 
 
@@ -442,6 +522,7 @@ def save_toy(
             f"{name}_tau": toy.tau,
             f"{name}_amplitude": toy.amplitude,
             f"{name}_amplitude_bar": toy.amplitude_bar,
+            **({f"{name}_lab": toy.lab} if toy.lab is not None else {}),
         }
     meta = json.dumps({"toy": index, "generation": key})
     tmp = path.with_name(path.name + ".tmp.npz")  # atomic: never a half-written toy
@@ -467,6 +548,7 @@ def load_toy(path: str | Path, index: int, key: dict[str, Any]) -> dict[int, Toy
                 f[f"{name}_tau"],
                 f[f"{name}_amplitude"],
                 f[f"{name}_amplitude_bar"],
+                lab=f.get(f"{name}_lab"),
             )
             for tag, name in _TAG_NAMES.items()
         }
@@ -489,24 +571,53 @@ def resolution_draws(
     }
 
 
+def momentum_draws(
+    config: StudyConfig, index: int, toys: dict[int, ToySample]
+) -> dict[int, np.ndarray]:
+    """The standard-normal draws ``(N, 4, 3)`` of the momentum resolution of toy ``index`` (:mod:`.resolution`), with their own seed."""
+    seeds = np.random.SeedSequence([config.seed, 3, index]).spawn(2)
+    return {
+        tag: np.random.default_rng(seed).standard_normal((len(toys[tag]), 4, 3))
+        for tag, seed in zip((D0, D0BAR), seeds, strict=True)
+    }
+
+
 def measured_data(
     config: StudyConfig,
     toys: dict[int, ToySample],
     sigma: float,
     draws: dict[int, np.ndarray] | None,
+    *,
+    resolution: MomentumResolution | None = None,
+    momentum: dict[int, np.ndarray] | None = None,
+    model: AmplitudeModel | None = None,
 ) -> dict[int, RateSample]:
     r"""The data of a scenario with resolution ``sigma``: :math:`\tau = \tau_\mathrm{true} + \sigma z`, cut to :math:`[\tau_\min, \tau_\max)`.
 
-    Without a resolution and with the true decay times generated in the selection window,
-    the toys are used as they are.
+    With a momentum ``resolution`` the events are reconstructed from their laboratory
+    momenta with the ``momentum`` draws, and the ``model`` amplitudes are evaluated there.
+    Without any resolution and with the true decay times generated in the selection
+    window, the toys are used as they are.
     """
-    if sigma == 0 and config.generation_window() == (config.tau_min, config.tau_max):
+    if (
+        sigma == 0
+        and resolution is None
+        and config.generation_window() == (config.tau_min, config.tau_max)
+    ):
         return {tag: RateSample.from_toy(toy) for tag, toy in toys.items()}
     data = {}
     for tag, toy in toys.items():
         tau = toy.tau + sigma * draws[tag] if sigma else toy.tau
         keep = (tau >= config.tau_min) & (tau < config.tau_max)
-        data[tag] = RateSample(tau[keep], toy.amplitude[keep], toy.amplitude_bar[keep])
+        if resolution is None:
+            amplitude, amplitude_bar = toy.amplitude[keep], toy.amplitude_bar[keep]
+        else:
+            if toy.lab is None:
+                msg = "The momentum resolution needs toys with their lab momenta"
+                raise ValueError(msg)
+            events = reconstruct(toy.lab[keep], momentum[tag][keep], resolution)
+            amplitude, amplitude_bar = model.amplitudes(events)
+        data[tag] = RateSample(tau[keep], amplitude, amplitude_bar)
     return data
 
 
@@ -537,19 +648,29 @@ def run_toy(index: int) -> dict[str, Any]:
     draws = (
         resolution_draws(config, index, toys) if config.max_time_resolution else None
     )
-    datasets = {
-        sigma: measured_data(config, toys, sigma, draws)
-        for sigma in sorted({s.time_resolution for s in config.scenarios})
-    }
+    momentum = (
+        momentum_draws(config, index, toys) if config.uses_momentum_resolution else None
+    )
+    datasets = {}
+    for sigma, scale, constraint in sorted({s.data_key for s in config.scenarios}):
+        datasets[sigma, scale, constraint] = measured_data(
+            config,
+            toys,
+            sigma,
+            draws,
+            resolution=config.momentum_resolution(scale, constraint) if scale else None,
+            momentum=momentum,
+            model=_STATE["model"],
+        )
     generated = time.time()
     results = {}
     for scenario in config.scenarios:
         norm = norms[scenario.name]
-        data = datasets[scenario.time_resolution]
+        data = datasets[scenario.data_key]
         nll = MixingNLL(data, {D0: norm, D0BAR: norm})
         results[scenario.name] = _fit_record(fit(nll, config.parameters))
         results[scenario.name]["n_data"] = [len(data[D0]), len(data[D0BAR])]
-    data = datasets[0.0]
+    data = datasets[0.0, 0.0, True]
     parts = []
     for norm in _STATE["closure_parts"]:
         nll = MixingNLL(data, {D0: norm, D0BAR: norm})
@@ -611,7 +732,11 @@ def run_study(
     )
     tau_min, tau_max = config.generation_window()
     generator = MixingGenerator(
-        sampler, config.parameters, tau_max=tau_max, tau_min=tau_min
+        sampler,
+        config.parameters,
+        tau_max=tau_max,
+        tau_min=tau_min,
+        keep_lab=config.uses_momentum_resolution,
     )
     _STATE.update(
         model=model,

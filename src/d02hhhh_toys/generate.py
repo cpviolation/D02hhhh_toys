@@ -238,6 +238,7 @@ class ToySample:
     amplitude: np.ndarray
     amplitude_bar: np.ndarray
     components: tuple[np.ndarray, np.ndarray] | None = field(default=None, repr=False)
+    lab: np.ndarray | None = field(default=None, repr=False)  # (N, 4, 4) lab momenta
 
     def __len__(self) -> int:
         return len(self.tau)
@@ -256,6 +257,10 @@ class MixingGenerator:
         tau_min: Lower limit of the generated decay times. Generating only inside the
             selection window is the same as generating everything and cutting, because
             the time dependence enters only through the accept-reject weights.
+
+        keep_lab: Keep the laboratory four-momenta that the acceptance drew for each
+            event (``ToySample.lab``), for the momentum resolution. The events are the
+            same either way.
     """
 
     def __init__(
@@ -265,7 +270,9 @@ class MixingGenerator:
         *,
         tau_max: float = 20.0,
         tau_min: float = 0.0,
+        keep_lab: bool = False,
     ) -> None:
+        self.keep_lab = keep_lab
         self.sampler = sampler
         self.parameters = parameters
         self.tau_max = float(tau_max)
@@ -289,8 +296,8 @@ class MixingGenerator:
         rng_domain: NumpyUniformRNG,
         rng: np.random.Generator,
         acceptance: LHCbAcceptance | None = None,
-    ) -> tuple[AmplitudeSample, np.ndarray]:
-        """Proposal events from ``n`` phase-space candidates (fewer are returned).
+    ) -> tuple[AmplitudeSample, np.ndarray, np.ndarray | None]:
+        """Proposal events from ``n`` phase-space candidates (fewer are returned), with their decay times and lab momenta (``None`` unless ``keep_lab``).
 
         Half of the candidates are CP-conjugated, all get a decay time from
         :math:`e^{-\\tau}`, the ``acceptance`` (if any) is applied to the final events,
@@ -306,8 +313,12 @@ class MixingGenerator:
         conjugate = rng.uniform(size=n) < 0.5
         tau = self._decay_times(n, rng)
         q = np.where(conjugate[:, None, None], cp_conjugate(p), p)
+        lab = None
         if acceptance is not None:
-            keep = acceptance.accept(q, tau, rng)
+            if self.keep_lab:
+                keep, lab = acceptance.accept(q, tau, rng, return_lab=True)
+            else:
+                keep = acceptance.accept(q, tau, rng)
             p, r, conjugate, tau, q = (
                 p[keep],
                 r[keep],
@@ -319,6 +330,8 @@ class MixingGenerator:
         weights = np.abs(components @ sampler.model.couplings) ** 2 / r
         sampler.check(weights)
         keep = rng.uniform(size=len(weights)) * sampler.maximum < weights
+        if lab is not None:
+            lab = lab[keep]
         p, components, conjugate, tau, q = (
             p[keep],
             components[keep],
@@ -336,6 +349,7 @@ class MixingGenerator:
                 np.where(flip, components, conjugates),
             ),
             tau,
+            lab,
         )
 
     def _amplitudes(self, sample: AmplitudeSample) -> tuple[np.ndarray, np.ndarray]:
@@ -343,7 +357,12 @@ class MixingGenerator:
         return sample.components @ couplings, sample.conjugates @ couplings
 
     def _toy(
-        self, tag: int, sample: AmplitudeSample, tau: np.ndarray, keep_components: bool
+        self,
+        tag: int,
+        sample: AmplitudeSample,
+        tau: np.ndarray,
+        keep_components: bool,
+        lab: np.ndarray | None = None,
     ) -> ToySample:
         a, a_bar = self._amplitudes(sample)
         return ToySample(
@@ -355,6 +374,7 @@ class MixingGenerator:
             components=(sample.components, sample.conjugates)
             if keep_components
             else None,
+            lab=lab,
         )
 
     def _rngs(
@@ -380,7 +400,7 @@ class MixingGenerator:
         parts: list[tuple[AmplitudeSample, np.ndarray]] = []
         count = 0
         while count < size:
-            sample, tau = self._propose(
+            sample, tau, _ = self._propose(
                 self.sampler.bunch_size, rng_domain, rng, acceptance
             )
             parts.append((sample, tau))
@@ -406,10 +426,10 @@ class MixingGenerator:
             raise ValueError(msg)
         rng_domain, rng = self._rngs(seed)
         bound = self.bound[tag]
-        accepted: list[tuple[AmplitudeSample, np.ndarray]] = []
+        accepted: list[tuple[AmplitudeSample, np.ndarray, np.ndarray | None]] = []
         count = 0
         while count < size:
-            candidates, tau = self._propose(
+            candidates, tau, lab = self._propose(
                 self.sampler.bunch_size, rng_domain, rng, acceptance
             )
             a, a_bar = self._amplitudes(candidates)
@@ -422,10 +442,17 @@ class MixingGenerator:
                 msg = f"Mixing weight {ratio.max():.6g} above its analytic bound {bound:.6g}"
                 raise MaximumExceededError(msg)
             keep = rng.uniform(size=len(ratio)) * bound < ratio
-            accepted.append((candidates.select(keep), tau[keep]))
+            accepted.append(
+                (candidates.select(keep), tau[keep], None if lab is None else lab[keep])
+            )
             count += int(keep.sum())
-        sample = AmplitudeSample.concatenate([s for s, _ in accepted]).select(
+        sample = AmplitudeSample.concatenate([s for s, _, _ in accepted]).select(
             slice(0, size)
         )
-        tau = np.concatenate([t for _, t in accepted])[:size]
-        return self._toy(tag, sample, tau, keep_components)
+        tau = np.concatenate([t for _, t, _ in accepted])[:size]
+        lab = (
+            np.concatenate([x for _, _, x in accepted])[:size]
+            if accepted and accepted[0][2] is not None
+            else None
+        )
+        return self._toy(tag, sample, tau, keep_components, lab)

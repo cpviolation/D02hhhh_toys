@@ -23,6 +23,7 @@ from d02hhhh_toys.study import (
     load_moments,
     measured_data,
     norm_chunks,
+    norm_key,
     norm_offset,
     read_records,
     resolution_draws,
@@ -105,6 +106,8 @@ def test_shipped_study_configs():
         "resolution_inflated",
         "resolution_default_refit",
         "resolution_inflated_refit",
+        "ps_resolution_default",
+        "ps_resolution_inflated",
         "smoke",
     ):
         config = StudyConfig.from_yaml(CONFIGS / "study" / f"{name}.yaml")
@@ -411,6 +414,78 @@ def test_run_study_with_resolution(tmp_path):
     ]
     assert record["results"]["res"]["n_data"] != n_closure
     assert all(r["valid"] for r in record["results"].values())
+
+
+MOMENTUM_SCENARIOS = [
+    {"name": CLOSURE, "mode": "full"},
+    {"name": "momentum", "mode": "full", "momentum_resolution": 1.0},
+    {"name": "momentum_x2", "mode": "full", "momentum_resolution": 2.0},
+    {
+        "name": "momentum_norm_unsmeared",
+        "mode": "full",
+        "momentum_resolution": 1.0,
+        "norm_resolution": False,
+    },
+    {
+        "name": "momentum_no_constraint",
+        "mode": "full",
+        "momentum_resolution": 1.0,
+        "mass_constraint": False,
+    },
+]
+
+
+def test_momentum_resolution_config():
+    with pytest.raises(ValueError, match="closure"):
+        make_config(
+            scenarios=[{"name": CLOSURE, "mode": "full", "momentum_resolution": 1.0}]
+        )
+    with pytest.raises(ValueError, match="mode 'full'"):
+        Scenario("x", mode="factorised", momentum_resolution=1.0)
+    with pytest.raises(ValueError, match="momentum_resolution"):
+        Scenario("x", momentum_resolution=-1.0)
+    config = make_config(scenarios=MOMENTUM_SCENARIOS)
+    assert config.uses_momentum_resolution
+    assert generation_key(config) == {**generation_key(make_config()), "lab": True}
+    keys = {s.name: norm_key(s) for s in config.scenarios}
+    assert keys["momentum_norm_unsmeared"] == keys[CLOSURE]
+    assert len(set(keys.values())) == 4
+    res = config.momentum_resolution(2.0, False)
+    assert (res.scale, res.mass_constraint, res.a) == (2.0, False, 0.005)
+
+
+def test_run_study_with_momentum_resolution(tmp_path):
+    """Toys keep their lab momenta; each scenario reconstructs its own data and normalisation."""
+    config = make_config(
+        tau_min=1.0,
+        tau_max=10.0,
+        n_toys=1,
+        norm_check_parts=0,
+        scenarios=MOMENTUM_SCENARIOS,
+    )
+    run_study(config, tmp_path, store_toys=True, log=lambda m: None)
+    toy = np.load(tmp_path / "toys" / "toy_00000.npz")
+    assert toy["d0_lab"].shape == (config.n_per_tag, 4, 4)
+    closure = load_moments(tmp_path / "norm" / f"{CLOSURE}.npz")
+    unsmeared = load_moments(tmp_path / "norm" / "momentum_norm_unsmeared.npz")
+    smeared = load_moments(tmp_path / "norm" / "momentum.npz")
+    np.testing.assert_array_equal(unsmeared.aa, closure.aa)
+    np.testing.assert_array_equal(smeared.tau_powers, closure.tau_powers)
+    assert not np.array_equal(smeared.aa, closure.aa)
+    (record,) = read_records(tmp_path)
+    assert all(r["valid"] for r in record["results"].values())
+    assert all(
+        r["n_data"] == [config.n_per_tag] * 2 for r in record["results"].values()
+    )
+    values = {name: r["values"]["y_cp_mix"] for name, r in record["results"].items()}
+    # same data for the two normalisations, different fits; the closure is unaffected
+    assert values["momentum"] != values["momentum_norm_unsmeared"]
+    assert len(set(values.values())) == len(values)
+    # a refit of the stored toys gives the same results
+    run_study(config, tmp_path / "again", toys_from=tmp_path, log=lambda m: None)
+    (again,) = read_records(tmp_path / "again")
+    for name, r in record["results"].items():
+        assert again["results"][name]["values"] == r["values"]
 
 
 def test_stored_toys_are_refitted(tmp_path):

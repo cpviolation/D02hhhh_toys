@@ -35,6 +35,12 @@ sees the same events as :func:`normalisation_sample` with the same arguments.
 :func:`shared_normalisation_moments` does the same for several acceptance models at
 once: the candidates are generated once, and the amplitudes are evaluated once for the
 union of the accepted events.
+
+**Momentum resolution** (:mod:`.resolution`, C23): a model listed in ``smearing`` gets its
+accepted events reconstructed, and its amplitudes evaluated at the reconstructed points;
+the weight and the decay time stay those of the true point, as for fully simulated
+events. The draws are shared by all smeared models of a bunch, and come from their own
+seed, so the other models are unchanged.
 """
 
 from __future__ import annotations
@@ -58,6 +64,7 @@ if TYPE_CHECKING:
 
     from d02hhhh_toys.acceptance import LHCbAcceptance
     from d02hhhh_toys.model import AmplitudeModel
+    from d02hhhh_toys.resolution import MomentumResolution
 
 METHODS = ("peaked", "flat", "proposal")
 
@@ -168,6 +175,7 @@ def _peaked_or_flat_chunks(
         kstar_fraction,
         bunch_size,
         keep_components,
+        {},
     ):
         if None in bunch:
             yield bunch[None]
@@ -183,13 +191,18 @@ def _shared_chunks(
     kstar_fraction: float,
     bunch_size: int,
     keep_components: bool,
+    smearing: Mapping[Hashable, MomentumResolution],
 ) -> Iterator[dict[Hashable, RateSample]]:
     """Accepted events of each bunch for several acceptance models, until each has ``size`` events.
 
     All models see the same candidates, and the same random numbers in each bunch
     (common random numbers). The amplitudes are evaluated once per bunch, for the
-    union of the events accepted by any model.
+    union of the events accepted by any model (models in ``smearing`` get their own
+    amplitudes, at the reconstructed points). Models that are the same object share the
+    acceptance decision.
     """
+    from d02hhhh_toys.resolution import reconstruct
+
     if method == "peaked":
         domain = phase_space_proposal(model.model, kstar_fraction)
     else:
@@ -203,31 +216,65 @@ def _shared_chunks(
         tau = truncated_exponential(bunch_size, *window, rng)
         seed_acceptance = rng.integers(2**63)  # the same for every model
         indices = {}
+        labs = {}
+        decisions: dict[int, tuple[np.ndarray, np.ndarray | None]] = {}
         for key, acceptance in acceptances.items():
             if counts[key] >= size:
                 continue
-            keep = (
-                np.ones(bunch_size, dtype=bool)
-                if acceptance is None
-                else acceptance.accept(p, tau, np.random.default_rng(seed_acceptance))
-            )
+            if acceptance is None:
+                keep, lab = np.ones(bunch_size, dtype=bool), None
+            else:
+                if id(acceptance) not in decisions:
+                    rng_acceptance = np.random.default_rng(seed_acceptance)
+                    if smearing:
+                        decisions[id(acceptance)] = acceptance.accept(
+                            p, tau, rng_acceptance, return_lab=True
+                        )
+                    else:
+                        decisions[id(acceptance)] = (
+                            acceptance.accept(p, tau, rng_acceptance),
+                            None,
+                        )
+                keep, lab = decisions[id(acceptance)]
             index = np.flatnonzero(keep)[: size - counts[key]]
             counts[key] += len(index)
             if len(index):
                 indices[key] = index
+                if key in smearing:
+                    labs[key] = lab[: len(index)]
         if not indices:
             continue
-        union = functools.reduce(np.union1d, indices.values())
         w = (
             1 / domain.density_ratio(sample)
             if method == "peaked"
             else np.ones(bunch_size)
         )
-        components, conjugates = model.component_pair(p[union])
-        amplitude = components @ model.couplings
-        amplitude_bar = conjugates @ model.couplings
+        plain = [index for key, index in indices.items() if key not in smearing]
+        if plain:
+            union = functools.reduce(np.union1d, plain)
+            components, conjugates = model.component_pair(p[union])
+            amplitude = components @ model.couplings
+            amplitude_bar = conjugates @ model.couplings
+        if labs:
+            draws = np.random.default_rng([seed_acceptance, 1]).standard_normal(
+                (bunch_size, 4, 3)
+            )
         bunch = {}
         for key, index in indices.items():
+            if key in smearing:
+                if labs[key] is None:
+                    msg = "The momentum resolution needs an acceptance model"
+                    raise ValueError(msg)
+                events = reconstruct(labs[key], draws[index], smearing[key])
+                comps, conjs = model.component_pair(events)
+                bunch[key] = RateSample(
+                    tau=tau[index],
+                    amplitude=comps @ model.couplings,
+                    amplitude_bar=conjs @ model.couplings,
+                    weight=w[index],
+                    components=(comps, conjs) if keep_components else None,
+                )
+                continue
             at = np.searchsorted(union, index)
             bunch[key] = RateSample(
                 tau=tau[index],
@@ -254,11 +301,13 @@ def shared_normalisation_moments(
     bunch_size: int = 200_000,
     order: int = ORDER,
     components: bool = False,
+    smearing: Mapping[Hashable, MomentumResolution] | None = None,
 ) -> dict[Hashable, NormMoments]:
     """:func:`normalisation_moments` for several acceptance models at once, sharing the candidates and the amplitudes.
 
     Each model gets exactly the moments of ``normalisation_moments(...,
-    acceptance=acceptances[key])`` with the same arguments.
+    acceptance=acceptances[key])`` with the same arguments. The models in ``smearing``
+    are reconstructed with that momentum resolution (module docstring).
     """
     if method not in {"peaked", "flat"}:
         msg = f"Shared normalisation samples need 'peaked' or 'flat', not {method!r}"
@@ -274,6 +323,7 @@ def shared_normalisation_moments(
         kstar_fraction,
         bunch_size,
         components,
+        smearing or {},
     ):
         for key, sample in bunch.items():
             moments = NormMoments.from_sample(

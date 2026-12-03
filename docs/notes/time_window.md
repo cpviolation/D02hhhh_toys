@@ -35,7 +35,8 @@ in 4·10⁶ candidates:
 
 A ceiling of 5 is therefore safe (the largest weight at 0.2 is 3.05, the Phase 8 maximum
 was 4.42). A ceiling of about 4 would be safe too, for a further 1.25× in candidates; it
-was not taken.
+was not taken. Phase 13 found the supremum (3.2585) and lowered the ceiling of future
+studies to 3.5: see [ceiling](ceiling.md).
 
 ## Speed
 

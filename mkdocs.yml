@@ -21,6 +21,8 @@ nav:
       - "Phase 9: charge asymmetry": notes/charge_asymmetry.md
       - "Phase 10: time window": notes/time_window.md
       - "Phase 11: time resolution": notes/time_resolution.md
+      - "Phase 12: phase-space resolution": notes/ps_resolution.md
+      - "Phase 13: accept-reject ceiling": notes/ceiling.md
 
 theme:
   name: material
