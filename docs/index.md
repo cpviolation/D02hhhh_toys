@@ -8,7 +8,7 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 [aman-examples](https://github.com/cpviolation/aman-examples) at tag `0.1.0`.
 
 !!! success "No open decisions"
-    P8 (phase-space resolution) was confirmed on 2026-12-03 as C23. See [Decisions](decisions.md).
+    The accept-reject ceiling of 3.5 was confirmed on 2026-12-03 as C24. See [Decisions](decisions.md).
 
 ## Status
 
@@ -28,6 +28,7 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 | 10 | Decay-time window [1, 10) and faster generation | done ([#7](https://github.com/cpviolation/D02hhhh_toys/pull/7)) | [time window](notes/time_window.md) |
 | 11 | Decay-time resolution (ignored by the fit) | done ([#8](https://github.com/cpviolation/D02hhhh_toys/pull/8)) | [time resolution](notes/time_resolution.md) |
 | 12 | Phase-space (momentum) resolution | done ([#9](https://github.com/cpviolation/D02hhhh_toys/pull/9)) | [phase-space resolution](notes/ps_resolution.md) |
+| 13 | Accept-reject ceiling from the supremum of \|A\|²/r | in review | [ceiling](notes/ceiling.md) |
 
 The full plan is in the [study plan](TOY_STUDY_PLAN.md).
 [Decisions](decisions.md) lists where the code departs from it.
@@ -84,6 +85,10 @@ The full plan is in the [study plan](TOY_STUDY_PLAN.md).
       resolution (−0.63σ when doubled); x_CP, Δx and Δy move by ≤ 0.1σ;
     - comes from the amplitudes at the reconstructed points: a normalisation sample
       reconstructed like the data does not remove it.
+
+- **Phase 13** ([ceiling](notes/ceiling.md)): the supremum of \|A\|²/r over phase space
+  is 3.2585, so the accept-reject ceiling of future studies is 3.5 instead of 5, and
+  generation is 1.42× faster.
 
 ## Quick start
 
