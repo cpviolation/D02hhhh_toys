@@ -47,6 +47,9 @@ on each phase go in `docs/notes/`.
   `.venv/bin/d02hhhh-toys setup <folder>` (`--move`, `--force`: see `workspace.py`).
 - Normalisation-offset factor v: `.venv/bin/python scripts/variance_budget.py
   configs/study/<name>.yaml` (see `docs/notes/moments.md`).
+- Accept-reject ceiling (`sampler_maximum`, C24): the supremum of |A|²/r is found by
+  `.venv/bin/python scripts/ceiling_search.py <out> --workers 40` (about 50 min). Re-run
+  it if the couplings or the proposal change (see `docs/notes/ceiling.md`).
 - GPU tests: `D02HHHH_TEST_BACKEND=jax .venv/bin/python -m pytest -m slow` (without `-n`).
 
 ## Workflow
