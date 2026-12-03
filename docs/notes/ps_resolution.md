@@ -98,4 +98,70 @@ seeds 20261206–07. Scenarios, on the same toys:
 | `momentum_no_constraint` | nominal, no constraint | reconstructed in the same way |
 | `momentum_norm_unsmeared` | nominal, mass constraint | true kinematics |
 
-Results: to be added when the studies finish.
+`default` and `inflated` are the two truths of the earlier phases (realistic and inflated
+mixing parameters).
+
+## Closure
+
+All 200 closure fits converge, and all scenario fits too.
+
+| Study | | x_CP | y_CP | Δx | Δy |
+|---|---|---|---|---|---|
+| default | pull mean | +0.07 ± 0.10 | +0.13 ± 0.09 | +0.04 ± 0.11 | −0.07 ± 0.10 |
+| | pull width | 0.99 ± 0.07 | 0.86 ± 0.06 | 1.07 ± 0.08 | 1.04 ± 0.07 |
+| inflated | pull mean | +0.06 ± 0.09 | −0.10 ± 0.10 | +0.14 ± 0.10 | −0.08 ± 0.10 |
+| | pull width | 0.85 ± 0.06 | 0.96 ± 0.07 | 1.00 ± 0.07 | 0.96 ± 0.07 |
+
+- **Unbiased.** Pull means are within 1.4σ of zero. Two widths are about 2.3σ below 1
+  (y_CP default, x_CP inflated), in different places from those of Phases 10 and 11: read
+  as fluctuations.
+- **σ_stat as in Phase 10**: y_CP 1.28·10⁻³, x_CP 1.61·10⁻³ (default). σ_norm ≤ 0.11.
+
+## Shifts of the scenarios
+
+In units of σ_stat (in brackets: 10⁻³), paired with the closure fit of the same toy.
+
+| Scenario | Truth | x_CP | y_CP | Δx | Δy |
+|---|---|---|---|---|---|
+| `momentum_nominal` | default | −0.08 ± 0.03 | **−0.17 ± 0.02** (−0.22) | +0.01 ± 0.03 | +0.01 ± 0.02 |
+| | inflated | −0.07 ± 0.03 | **−0.15 ± 0.02** (−0.19) | −0.03 ± 0.03 | +0.00 ± 0.02 |
+| `momentum_x2` | default | −0.12 ± 0.05 | **−0.63 ± 0.04** (−0.81) | −0.04 ± 0.05 | +0.07 ± 0.04 |
+| | inflated | −0.04 ± 0.05 | **−0.63 ± 0.04** (−0.81) | −0.01 ± 0.05 | −0.01 ± 0.03 |
+| `momentum_no_constraint` | default | −0.03 ± 0.03 | −0.24 ± 0.03 (−0.31) | +0.01 ± 0.03 | +0.03 ± 0.03 |
+| | inflated | −0.01 ± 0.03 | −0.15 ± 0.02 (−0.20) | −0.07 ± 0.03 | +0.03 ± 0.02 |
+| `momentum_norm_unsmeared` | default | −0.08 ± 0.03 | −0.14 ± 0.02 (−0.19) | +0.02 ± 0.03 | +0.01 ± 0.02 |
+| | inflated | −0.07 ± 0.03 | −0.14 ± 0.02 (−0.19) | −0.04 ± 0.03 | −0.00 ± 0.02 |
+
+- **y_CP is the parameter that moves:** −0.16σ (about −0.2·10⁻³) with the nominal
+  resolution, the same for both truths. This is the size and sign of the decay-time
+  resolution of Phase 11 (−0.13σ for σ_t = 0.05).
+- **The shift grows as the square of the resolution:** doubling it gives −0.63σ, 3.9 times
+  the nominal shift.
+- **The normalisation does not matter.** Leaving its kinematics unsmeared changes y_CP by
+  ≤ 0.03σ. The bias comes from evaluating the model at the smeared points of the data,
+  where the narrow structures (the φ) are broader than the model. Reconstructing the
+  normalisation sample like the data, as a full simulation does, does not remove it.
+- **The mass constraint** reduces the shift in the default truth (−0.24σ without it,
+  −0.17σ with it) and makes no difference in the inflated one (−0.15σ in both). The gain
+  is small, consistent with its small effect on m(K⁺K⁻) near the φ.
+- **x_CP** moves by −0.08σ (−0.07σ) with the nominal resolution, 2.5σ of the paired error
+  in both truths, but not by 4 times that with the resolution doubled (−0.12σ, −0.04σ):
+  marginal, and at most 0.1σ. Δx and Δy move by ≤ 0.07σ, with no consistent pattern.
+
+## Conclusion
+
+A momentum resolution of LHCb size (C23: about 1 MeV on m(K⁺K⁻) at the φ) that the fit
+ignores biases y_CP by about −0.16σ_stat (−0.2·10⁻³) and leaves x_CP, Δx and Δy within
+0.1σ. It is of the size of the decay-time resolution of Phase 11, and together they would
+shift y_CP by about −0.3σ: small against the data/simulation differences of the
+acceptance (0.2–1.8σ), but not negligible.
+
+The shift scales as the square of the resolution, so it must be rescaled with the
+resolution measured on Run 3 simulation; a resolution twice the nominal one gives −0.6σ.
+Since the bias comes from the amplitudes at the reconstructed points and not from the
+normalisation, a fully simulated normalisation sample does not correct it. It can be
+corrected from a fit to simulated events with known mixing parameters, or removed by
+convolving the amplitudes with the resolution in the fit.
+
+The two studies took about 2.4 h each (generation about 2900 s per toy on one worker,
+under a machine load of about 10).

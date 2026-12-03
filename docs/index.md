@@ -27,7 +27,7 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 | 9 | Charge-asymmetric acceptance | done ([#6](https://github.com/cpviolation/D02hhhh_toys/pull/6)) | [charge asymmetry](notes/charge_asymmetry.md) |
 | 10 | Decay-time window [1, 10) and faster generation | done ([#7](https://github.com/cpviolation/D02hhhh_toys/pull/7)) | [time window](notes/time_window.md) |
 | 11 | Decay-time resolution (ignored by the fit) | done ([#8](https://github.com/cpviolation/D02hhhh_toys/pull/8)) | [time resolution](notes/time_resolution.md) |
-| 12 | Phase-space (momentum) resolution | in progress | [phase-space resolution](notes/ps_resolution.md) |
+| 12 | Phase-space (momentum) resolution | done (#9) | [phase-space resolution](notes/ps_resolution.md) |
 
 The full plan is in the [study plan](TOY_STUDY_PLAN.md).
 [Decisions](decisions.md) lists where the code departs from it.
@@ -76,6 +76,14 @@ The full plan is in the [study plan](TOY_STUDY_PLAN.md).
     - shifts y_CP by −0.13σ (realistic) and −0.11σ (inflated), growing as σ_t²;
       x_CP, Δx and Δy move by ≤ 0.02σ;
     - adds to the data/simulation differences without amplifying them.
+
+- **Phase 12 results** ([phase-space resolution](notes/ps_resolution.md)): a momentum
+  resolution of LHCb size (C23, about 1 MeV on m(K⁺K⁻) at the φ), with a D⁰ mass
+  constraint, ignored by the fit:
+    - shifts y_CP by −0.17σ (default) and −0.15σ (inflated), growing as the square of the
+      resolution (−0.63σ when doubled); x_CP, Δx and Δy move by ≤ 0.1σ;
+    - comes from the amplitudes at the reconstructed points: a normalisation sample
+      reconstructed like the data does not remove it.
 
 ## Quick start
 
