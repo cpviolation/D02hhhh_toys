@@ -29,6 +29,7 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 | 11 | Decay-time resolution (ignored by the fit) | done ([#8](https://github.com/cpviolation/D02hhhh_toys/pull/8)) | [time resolution](notes/time_resolution.md) |
 | 12 | Phase-space (momentum) resolution | done ([#9](https://github.com/cpviolation/D02hhhh_toys/pull/9)) | [phase-space resolution](notes/ps_resolution.md) |
 | 13 | Accept-reject ceiling from the supremum of \|A\|²/r | done ([#10](https://github.com/cpviolation/D02hhhh_toys/pull/10)) | [ceiling](notes/ceiling.md) |
+| 14 | Both resolutions together (C25) | running | [both resolutions](notes/combined_resolution.md) |
 
 The full plan is in the [study plan](TOY_STUDY_PLAN.md).
 [Decisions](decisions.md) lists where the code departs from it.
