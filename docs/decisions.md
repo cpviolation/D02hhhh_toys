@@ -11,7 +11,29 @@ lists the confirmed decisions.
 
 ## Open decisions
 
-None at the moment.
+### P29 — Removing the residuals of the resolution corrections (Phase 15)
+
+With C27 and K = 20, the inflated truth (y_CP = 0.025) keeps a y_CP residual of
+−0.05 ± 0.02σ (nominal resolutions, criterion 0.05σ) and −0.16 ± 0.03σ (doubled,
+criterion 0.1σ). The diagnostics ([note](notes/resolution_correction.md#where-the-inflated-residual-comes-from))
+split the doubled case into two parts that add up:
+
+- **momentum, −0.11σ: the finite K.** The log of an average over K copies is biased by
+  about −Var/(2K⟨B⟩²). Paired on 20 toys, K = 80 moves y_CP by +0.065 ± 0.010σ against
+  K = 20; extrapolated in 1/K, the residual is −0.01σ.
+- **time, −0.05σ: the mixing clock.** B1 keeps the mixing terms at the measured τ; the
+  convolution puts them at τ − σ_t². The residual grows as σ_t² (−0.014σ → −0.052σ) and
+  with y_CP (+0.003σ for the default truth).
+
+| Option | What | Cost | Limits |
+|---|---|---|---|
+| **A** (recommended) | (1) Remove the 1/K bias by a jackknife over two halves of the copies: per event, ℓ = 2 log R(⟨B⟩_K) − ½[log R(⟨B⟩_{K/2,a}) + log R(⟨B⟩_{K/2,b})]. (2) With a time correction, evaluate the mixing terms of the data and of the normalisation moments at τ − σ_t² (the exact Gaussian convolution of each e^{−aτ} for τ ≫ σ_t). Test: refit the stored toys of both truths (100 each) with K = 20, plus `time_0.10_corrected`. | Two more sets of 3 bilinears per event (memory only; same amplitude evaluations); a few lines for the clock shift. One refit run, about 1 day. | The jackknife removes the 1/K term, not 1/K²; slightly larger per-toy variance. The clock shift needs the assumed σ_t, as B1 already does. |
+| B | K = 80 and the clock shift. | Generation 2× longer per toy (1980 s against 940 s for more scenarios); memory 4×. | Leaves −0.03σ (momentum, ×2, 1/K) at 4× the memory. |
+| C | Keep C27 as is and quote the residuals as a systematic (≤ 0.05σ at nominal resolutions). | none | The default truth already meets the criterion; the inflated one fails it at ×2. |
+
+Recommendation: **A**. Both fixes are cheap and target causes measured with paired
+toys. The unexplained x_CP shift of `time_0.10` (−0.04 ± 0.01σ, not removed by B1) would
+be checked in the same run.
 
 ## Confirmed decisions
 

@@ -82,8 +82,10 @@ variation of the phase-space density, the acceptance and the resolution over abo
   generation settings and closure.
 
 Studies: `configs/study/resolution_correction_{default,inflated}.yaml` (100 toys each),
-and `resolution_correction_k80_default.yaml` (K = 80 on the first 20 toys of the default
-study). Scenarios, each paired with the closure:
+and `resolution_correction_k80_{default,inflated}.yaml` (K = 80 on the first 20 toys;
+the first 20 copies are those of K = 20, so the comparison is paired). A diagnostic,
+`resolution_split_x2_inflated.yaml` (100 toys), corrects the doubled resolutions one at
+a time. Scenarios, each paired with the closure:
 
 | Scenario | Data | Correction |
 |---|---|---|
@@ -99,4 +101,84 @@ study). Scenarios, each paired with the closure:
 
 ## Results
 
-Running.
+Shifts from the closure fit, in σ_stat, 100 toys, K = 20 (`d02hhhh-toys report`). All
+fits are valid. σ_stat(y_CP) = 1.29·10⁻³ (default), 1.28·10⁻³ (inflated).
+
+| Scenario | Truth | x_CP | y_CP | Δx | Δy |
+|---|---|---|---|---|---|
+| `both_nominal` (uncorrected) | default | −0.09 ± 0.03 | −0.28 ± 0.02 | +0.02 ± 0.02 | +0.03 ± 0.02 |
+| | inflated | −0.05 ± 0.03 | −0.27 ± 0.02 | +0.00 ± 0.03 | +0.02 ± 0.02 |
+| `both_x2` (uncorrected) | default | −0.07 ± 0.06 | −1.16 ± 0.04 | −0.06 ± 0.05 | +0.04 ± 0.04 |
+| | inflated | −0.12 ± 0.05 | −1.14 ± 0.04 | +0.00 ± 0.05 | +0.07 ± 0.04 |
+| `time_0.05_corrected` | default | +0.01 ± 0.01 | +0.00 ± 0.01 | +0.01 ± 0.01 | +0.01 ± 0.01 |
+| | inflated | −0.00 ± 0.01 | −0.01 ± 0.01 | −0.01 ± 0.01 | −0.01 ± 0.01 |
+| `momentum_nominal_corrected` | default | +0.00 ± 0.02 | −0.01 ± 0.01 | +0.01 ± 0.01 | +0.01 ± 0.01 |
+| | inflated | −0.02 ± 0.02 | −0.04 ± 0.02 | −0.01 ± 0.02 | +0.00 ± 0.01 |
+| `both_nominal_corrected` | default | +0.01 ± 0.02 | **−0.01 ± 0.01** | +0.02 ± 0.02 | +0.02 ± 0.01 |
+| | inflated | −0.02 ± 0.02 | **−0.05 ± 0.02** | −0.02 ± 0.02 | −0.01 ± 0.02 |
+| `both_x2_corrected` | default | −0.01 ± 0.03 | **−0.05 ± 0.03** | +0.03 ± 0.03 | +0.02 ± 0.02 |
+| | inflated | −0.04 ± 0.03 | **−0.16 ± 0.03** | −0.01 ± 0.03 | +0.00 ± 0.02 |
+| `both_nominal_corrected_0.8` | default | −0.00 ± 0.02 | −0.10 ± 0.01 | +0.02 ± 0.02 | +0.02 ± 0.01 |
+| | inflated | −0.03 ± 0.02 | −0.13 ± 0.02 | −0.02 ± 0.02 | −0.00 ± 0.02 |
+| `both_nominal_corrected_1.2` | default | +0.01 ± 0.02 | +0.10 ± 0.01 | +0.03 ± 0.02 | +0.02 ± 0.01 |
+| | inflated | −0.01 ± 0.02 | +0.03 ± 0.02 | −0.02 ± 0.02 | −0.01 ± 0.02 |
+
+- The corrections remove 95% of the bias: −0.28σ → −0.01σ (nominal) and −1.16σ → −0.05σ
+  (×2) for the default truth, which meets the C27 criterion. x_CP, Δx and Δy stay
+  within 0.03σ.
+- **The inflated truth does not meet it at K = 20:** −0.05 ± 0.02σ (nominal, at the
+  limit) and −0.16 ± 0.03σ (×2, limit 0.1σ).
+- A wrong assumed resolution moves y_CP linearly: ±20% gives ∓0.10σ, about a third of
+  the uncorrected bias (the bias goes as σ², so 1 − 0.8² = 36%). For the inflated truth
+  the scan is centred near 1.15×, which is the residual above seen from the other side.
+
+### Where the inflated residual comes from
+
+The diagnostic corrects one doubled resolution at a time (100 toys, same stored toys):
+
+| Scenario (inflated) | x_CP | y_CP | Δx | Δy |
+|---|---|---|---|---|
+| `time_0.10` | −0.04 ± 0.01 | −0.48 ± 0.01 | +0.02 ± 0.01 | +0.01 ± 0.01 |
+| `time_0.10_corrected` | −0.04 ± 0.01 | −0.05 ± 0.01 | −0.02 ± 0.01 | −0.00 ± 0.01 |
+| `momentum_x2` | −0.08 ± 0.05 | −0.63 ± 0.04 | −0.02 ± 0.05 | +0.04 ± 0.04 |
+| `momentum_x2_corrected` | −0.00 ± 0.03 | −0.11 ± 0.02 | +0.01 ± 0.03 | +0.00 ± 0.02 |
+| `both_x2_corrected` | −0.04 ± 0.03 | −0.16 ± 0.03 | −0.01 ± 0.03 | +0.00 ± 0.02 |
+
+The two residuals add up (−0.05 − 0.11 = −0.16σ). They have different causes.
+
+**Momentum: the finite number of copies.** The likelihood takes the log of a rate built
+from averages over K copies. The log of a noisy average is biased by about
+−Var(B)/(2K⟨B⟩²), and this bias depends on the mixing parameters through the weights
+of the three bilinears. Paired on the same 20 toys (K = 80 shares its first 20 copies
+with K = 20), y_CP moves as follows:
+
+| Scenario | Truth | K = 20 | K = 80 | K80 − K20 (paired) | 1/K extrapolation to K → ∞ |
+|---|---|---|---|---|---|
+| `momentum_nominal_corrected` | inflated | −0.012 | +0.008 | +0.021 ± 0.005 | +0.015 |
+| `both_nominal_corrected` | inflated | −0.014 | +0.007 | +0.020 ± 0.005 | +0.013 |
+| `momentum_x2_corrected` | inflated | −0.092 | −0.028 | +0.065 ± 0.010 | −0.006 |
+| `both_x2_corrected` | inflated | −0.126 | −0.061 | +0.065 ± 0.011 | −0.040 |
+| `momentum_nominal_corrected` | default | +0.026 | +0.035 | +0.008 ± 0.006 | +0.037 |
+| `both_nominal_corrected` | default | +0.019 | +0.027 | +0.009 ± 0.006 | +0.030 |
+| `both_x2_corrected` | default | −0.043 | −0.016 | +0.028 ± 0.013 | −0.007 |
+
+(The 20-toy means have a statistical error of about 0.03σ (nominal) and 0.05σ (×2); the
+paired differences are much more precise.) The K dependence is 4 times larger at ×2
+than at nominal, as expected from a variance that grows with the resolution, and about
+twice as large for the inflated truth as for the default one. Extrapolated in 1/K, the
+momentum residual at ×2 is −0.01σ: the re-smearing itself (hypothesis (b), the neglected
+density gradient) leaves nothing visible at this precision.
+
+**Time: the mixing clock.** The time residual is −0.014 ± 0.008σ at σ_t = 0.05 and
+−0.052 ± 0.012σ at σ_t = 0.10: 4 times larger, as σ_t². It is +0.003 ± 0.008σ for the
+default truth, whose y_CP is 4 times smaller. This is the shift of the mixing clock that
+B1 neglects: the convolution turns each e^{−aτ} into e^{−aτ}e^{a²σ_t²/2}, so the mixing
+terms are those at τ − σ_t². At σ_t = 0.10 that is 0.01 lifetimes, about 0.4% of the
+lever arm in τ, i.e. ~4·10⁻³ of y_CP = 0.025, or ~0.08σ: the order and the sign of the
+residual. "Negligible" in the section above holds for the default truth and the nominal
+σ_t, not for both doubled. B1 also leaves the x_CP shift of `time_0.10` (−0.04 ± 0.01σ,
+uncorrected and corrected alike; it is 0.00 at σ_t = 0.05); its cause is not known yet.
+
+**Summary.** With K → ∞ and the clock shift, the inflated residual at ×2 would be
+about −0.01σ (momentum) and ~0 (time), within the criterion. Both fixes are proposed in
+[P29](../decisions.md#open-decisions).

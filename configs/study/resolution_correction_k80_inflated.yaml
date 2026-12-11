@@ -1,0 +1,27 @@
+# Phase 15 diagnostic: does the residual of the inflated truth depend on K (noise of the
+# averaged bilinears inside the log-likelihood)? K = 80 on the first 20 stored toys of
+# results/combined_resolution_inflated (--toys-from).
+name: resolution_correction_k80_inflated
+truth: {x_cp_mix: 0.03, y_cp_mix: 0.025, dx_mix: 0.005, dy_mix: -0.003}
+n_per_tag: 120000  # 83% fall inside [1, 10): about 1.0e5 per tag, as in Phases 10-12
+n_norm: 40000000
+n_toys: 20
+seed: 20261209
+acceptance: ../acceptance/base.yaml
+backend: numpy
+norm_method: peaked
+tau_min: 1.0
+tau_max: 10.0
+# |A|^2/r ceiling (C24): the supremum is 3.2585 for kstar_fraction 0.2 and these couplings
+kstar_fraction: 0.2
+sampler_maximum: 3.5
+# sigma_p/p = a (+) b p, sigma_theta = theta_a (+) theta_b / p, at scale 1 (C23)
+momentum_resolution_model: {a: 0.005, b_per_gev: 5.0e-5, theta_a_mrad: 0.1, theta_b_mrad_gev: 1.0}
+correction_copies: 80  # K = 20 in resolution_correction_inflated and resolution_split_x2_inflated; same first 20 copies
+scenarios:
+  - {name: closure, mode: full}
+  - {name: momentum_nominal_corrected, mode: full, momentum_resolution: 1.0, momentum_correction: true}
+  - {name: both_nominal_corrected, mode: full, time_resolution: 0.05, momentum_resolution: 1.0, time_correction: true, momentum_correction: true}
+  # also sets the generation window [0.5, 10.5) of the stored toys
+  - {name: both_x2_corrected, mode: full, time_resolution: 0.10, momentum_resolution: 2.0, time_correction: true, momentum_correction: true}
+  - {name: momentum_x2_corrected, mode: full, momentum_resolution: 2.0, momentum_correction: true}
