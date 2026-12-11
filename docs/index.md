@@ -7,8 +7,9 @@ time-dependent amplitude fit of D0 → K⁺K⁻π⁺π⁻.
 The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 [aman-examples](https://github.com/cpviolation/aman-examples) at tag `0.3.0`.
 
-!!! success "No open decisions"
-    The accept-reject ceiling of 3.5 was confirmed on 2026-12-03 as C24. See [Decisions](decisions.md).
+!!! warning "Open decisions: P26, P27, P28"
+    How to correct the resolution bias (Phase 15), secondary D⁰ from b-hadron decays
+    (Phase 16), and the staged evaluation of the amplitudes. See [Decisions](decisions.md#open-decisions).
 
 ## Status
 
@@ -30,6 +31,8 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 | 12 | Phase-space (momentum) resolution | done ([#9](https://github.com/cpviolation/D02hhhh_toys/pull/9)) | [phase-space resolution](notes/ps_resolution.md) |
 | 13 | Accept-reject ceiling from the supremum of \|A\|²/r | done ([#10](https://github.com/cpviolation/D02hhhh_toys/pull/10)) | [ceiling](notes/ceiling.md) |
 | 14 | Both resolutions together (C25) | done ([#11](https://github.com/cpviolation/D02hhhh_toys/pull/11)) | [both resolutions](notes/combined_resolution.md) |
+| 15 | Correcting the resolution bias | proposed (P26) | |
+| 16 | Secondary D⁰ from b-hadron decays | proposed (P27) | |
 
 The full plan is in the [study plan](TOY_STUDY_PLAN.md).
 [Decisions](decisions.md) lists where the code departs from it.

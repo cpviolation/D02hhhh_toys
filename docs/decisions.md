@@ -11,7 +11,117 @@ lists the confirmed decisions.
 
 ## Open decisions
 
-None at the moment.
+Phase 15 (correcting the resolution bias) needs P26; Phase 16 (secondary D⁰ from b-hadron
+decays) needs P27. P28 is a speed-up that both would use.
+
+### P26 — How to correct the resolution bias (Phase 15)
+
+Phase 14 measured the bias of ignoring both resolutions: y_CP moves by −0.30σ_stat
+(−0.38·10⁻³), the sum of −0.14σ (time) and −0.15σ (momentum), and by −1.2σ with both
+doubled. The two parts have different origins, so they need different corrections.
+
+**Time resolution: the bias should come from the normalisation, not from the data
+term.** With τ ≥ 1 ≫ σ_t, a Gaussian resolution turns each term e^{−aτ} of the rate
+(a = 1 ± y ± ix combinations) into e^{−aτ + a²σ_t²/2}, which shifts the mixing clock
+by σ_t² = 0.0025 lifetimes. That is negligible: about 10⁻³ of the mixing terms. The
+acceptance at the true τ multiplies each event by a factor that does not depend on the
+mixing parameters, so it cancels in the data term. What does depend on the resolution
+is the normalisation: the window [1, 10) cuts the measured τ in the data but the true τ
+in the normalisation sample (C22, C25). The prediction is that a normalisation sample
+smeared like the data, with the rate at its true τ and the window on its measured τ,
+removes the time part. This needs about 20 lines of code.
+
+**Momentum resolution: the data term must be convolved.** Phase 12 showed that this
+bias comes from evaluating the amplitudes at the reconstructed points, where the φ
+(Γ ≈ 4 MeV) is broader than in the model; the normalisation does not remove it. The
+rate is linear in three bilinears of the amplitudes,
+|A_f|², |Ā_f|² and A_f*Ā_f, with τ-dependent coefficients that carry the mixing
+parameters. So at fixed couplings (as in all our fits) the convolved rate is the same
+formula with each bilinear replaced by its average over the resolution:
+
+    ⟨B⟩(p_reco) ≈ (1/K) Σ_k B(p_reco ⊕ δ_k),   B ∈ {|A_f|², |Ā_f|², A_f*Ā_f}
+
+The δ_k are K new smearings of the reconstructed event with the same resolution model
+and mass constraint. They are computed once per toy, so the fit is as fast as now. The
+normalisation then has the rate at its true points, with the selection on the
+reconstructed ones. Re-smearing around p_reco approximates the true kernel
+P(p_true | p_reco): it neglects the variation of the phase-space density and of the
+resolution over ~1 MeV, which is second order like the bias itself. The study measures
+the residual.
+
+| Option | What | Cost | Limits |
+|---|---|---|---|
+| **A** | Calibrate: subtract the shift measured on simulation (here, Phase 14) and assign a systematic for the resolution uncertainty. The shift scales as the square of each resolution, so a 10% uncertainty on a resolution gives 20% of its shift (±0.03σ for each part). | none | Needs the resolution known from simulation; the shift depends on the true mixing parameters and couplings only weakly (default and inflated agree). |
+| **B** (recommended) | Correct in the fit: B1 (time) normalisation smeared like the data; B2 (momentum) re-smeared bilinears in the data term, normalisation at true points. | B1 small; B2 K extra amplitude evaluations per data event (with P28: about 2 min per toy for K = 20) | B2 at fixed couplings only. With free couplings the averages are needed for each pair of chains (55² per event): possible, but memory-heavy. |
+| C | Effective lineshapes: widen the φ (and ω) in the fit model by the mass resolution (a Voigt profile). | small | Only the narrow resonances, and only approximately; specific to this model. Not recommended. |
+
+- **Recommendation:** B, tested by refitting the stored Phase 14 toys
+  (`--toys-from`, 2 × 100 toys, no new generation). A stays as the fallback and gives
+  the systematic of B's assumptions.
+- **Proposed scenarios** (paired with the closure, both truths):
+  `both_nominal` uncorrected (reference), `time_0.05_corrected` (B1),
+  `momentum_nominal_corrected` (B2), `both_nominal_corrected`, `both_x2_corrected`, and
+  `both_nominal_corrected` with the resolution assumed in the correction scaled by 0.8
+  and by 1.2 (mis-modelled resolution; the residual should be about ∓0.1σ, measurable).
+  K = 20 re-smearings per event, checked with K = 80 on 20 toys.
+- **Success criterion:** residual |Δy_CP| ≤ 0.05σ for `both_nominal_corrected` and
+  ≤ 0.1σ for `both_x2_corrected`, with x_CP, Δx, Δy unchanged.
+
+### P27 — Secondary D⁰ from b-hadron decays (Phase 16)
+
+D*⁺ mesons from b-hadron decays give D⁰ that pass the selection with the correct flavour
+tag, but whose decay time is measured from the primary vertex: τ_meas = τ_D + Δ, where Δ
+is the projection of the b-hadron flight. The mixing evolves over τ_D only. LHCb removes
+most of them with a cut on the D⁰ IPχ²; about 3% remained in the 2013 wrong-sign/right-sign
+analysis, rising with decay time (PRL 110 (2013) 101802).
+
+**Why this matters more here than in a ratio measurement:** our fit uses the decay-time
+distribution itself, normalised jointly in (τ, p). The effective lifetime depends on y_CP
+through 1 − y_CP(2F₊ − 1), with 2F₊ − 1 ≈ 0.46. Secondaries lengthen the apparent
+lifetime: 3% of events that look about 0.5 lifetimes older would move it by about 1.5%,
+which a fit that ignores them would read as a y_CP shift of order 10⁻² (tens of σ_stat).
+This is a rough estimate. If it holds, the useful question is how well the secondaries
+must be modelled, not only the bias of ignoring them.
+
+**Proposed model** (toy values, to be tuned on Run 3 simulation, like C23):
+
+| Item | Proposal |
+|---|---|
+| Production | Each secondary is a b hadron with the production spectrum of the acceptance emulator, p₀ scaled by m_B/m_D, mass 5.28 GeV, lifetime 1.52 ps (cτ = 456 µm). |
+| Decay | b → D⁰ X as a two-body decay with m_X uniform in [0.5, 3.0] GeV, isotropic in the b rest frame, which gives p* ≈ 0.8–2.2 GeV. |
+| D⁰ | Mixing and decay from its own production vertex (true τ_D). The acceptance emulator acts on its daughters with the displaced vertex, so the HLT1 lines see the extra displacement. |
+| Measured τ | From the primary vertex along the D⁰ momentum: τ_meas = (m_D/p_D)(L⃗_tot·p̂_D)/cτ_D. |
+| New cut | IPχ²(D⁰) < 9 for all events, with σ_IP of the D⁰ from the existing IP resolution at the D⁰ pT. The cut also removes a few prompt events. |
+| Fraction | Choose the produced fraction so that 3% of the selected events in [1, 10) are secondaries (calibrated once, on a large sample). |
+
+| Scenario (same toys) | Data | Fit |
+|---|---|---|
+| `closure` | prompt only | prompt model |
+| `secondary_ignored` | prompt + secondaries | prompt model |
+| `secondary_ignored_ipchi2_4` | as above, IPχ²(D⁰) < 4 | prompt model |
+| `secondary_modelled` | prompt + secondaries | mixture: (1 − f(τ_meas)) prompt + f(τ_meas) × (rate convolved with the Δ distribution), with f and the Δ kernel from a large secondary sample |
+| `secondary_fraction_±20%` | prompt + secondaries | mixture with f scaled by 0.8 or 1.2 |
+
+- **Options:** **A** (recommended) the kinematic model above; B an effective model
+  (Δ drawn from an exponential with a fixed mean, f(τ) parametrised directly), which is
+  simpler but has no link between Δ, the IP cut and the trigger.
+- **Shared code with P26:** the modelled secondaries need the rate convolved with a
+  kernel in τ, like B1 and B2 of P26. Doing Phase 15 first provides that code.
+- **To confirm:** the model table (option A), the 3% target, the IPχ² < 9 cut (and 4 as
+  the variation), and the scenarios.
+
+### P28 — Staged evaluation of the amplitudes
+
+`AmpGenModel.staged()` (aman-examples 0.3.0, C26) evaluates the K⁺K⁻π⁺π⁻ amplitudes 4×
+faster (2.7 s instead of 10.8 s for 10⁵ events) and builds the model in 7 s instead of
+32 s. It agrees with the current evaluation to 1.4·10⁻¹³ of max |A|
+([inventory](notes/example_inventory.md#update-release-030-3f00688)).
+
+| Option | Meaning |
+|---|---|
+| **A** (recommended) | Use it everywhere in `AmplitudeModel`. Refits of stored toys are unchanged (the amplitudes are stored); a re-generated study differs at the 10⁻¹³ level. |
+| B | Use it only in new code (the re-smearing of P26 B2 and the secondaries of P27). |
+| C | Do not use it. |
 
 ## Confirmed decisions
 
