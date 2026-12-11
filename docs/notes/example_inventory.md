@@ -197,6 +197,36 @@ The tag adds commit #7, "faster D0 → K+K−π+π− toys and fits". This chang
   not enough. With fixed couplings, though, only A_f and Ā_f are needed per event, and
   the per-event cost is a few complex operations.
 
+## Update: release `0.3.0` (`3f00688`)
+
+C26 moves the dependency to `0.3.0`, which adds:
+
+- `d02k3pi`: the LHCb D⁰ → K⁻π⁺π⁺π⁻ (CF, 33 chains) and D⁰ → K⁺π⁻π⁻π⁺ (DCS, 15 chains)
+  models of Eur. Phys. J. C 78 (2018) 443, from AmpGen's options files;
+- `d024pi`: the BESIII D⁰ → π⁺π⁻π⁺π⁻ model of Chin. Phys. C 48 (2024) 083001;
+- `d02kskk` (BaBar 2010) and changes to the K⁰_S h⁺h⁻ models;
+- in the AmpGen builder: symmetrisation over identical final-state particles, `Import`
+  of options files, phases in degrees, and `AmpGenModel.staged()`.
+
+None of this changes the K⁺K⁻π⁺π⁻ model. Its four daughters are all different, so the
+symmetrisation has a single ordering (factor 1). On 2000 phase-space events, the 55
+component amplitudes, the default couplings and the CP map are bitwise identical to
+those of `0.1.0`. Existing results therefore stand without re-running.
+
+**Staged evaluation (not used yet).** `AmpGenModel.staged()` writes the chains in
+per-event building blocks (composite momenta, lineshapes, spin tensors), each computed
+once and shared by all chains. For the K⁺K⁻π⁺π⁻ model, with the NumPy backend:
+
+| | Full chains (current) | Staged |
+|---|---|---|
+| Build (55 chain functions) | 32 s | 7 s (with the stage functions) |
+| 10⁵ events, warm | 10.8 s | 2.7 s |
+| Agreement | — | 1.4·10⁻¹³ of max \|A\| |
+
+The amplitudes are evaluated on every accept-reject proposal and on the normalisation
+samples, so a switch would speed up generation. It is not bitwise identical to the
+current evaluation, so studies already run would not reproduce exactly when re-run.
+
 ## Proposed decisions (to confirm)
 
 1. **Dependency:** ~~pin `c1bc005`~~ → **confirmed: pin the tag `0.1.0`**.
