@@ -180,5 +180,24 @@ residual. "Negligible" in the section above holds for the default truth and the 
 uncorrected and corrected alike; it is 0.00 at σ_t = 0.05); its cause is not known yet.
 
 **Summary.** With K → ∞ and the clock shift, the inflated residual at ×2 would be
-about −0.01σ (momentum) and ~0 (time), within the criterion. Both fixes are proposed in
-[P29](../decisions.md#open-decisions).
+about −0.01σ (momentum) and ~0 (time), within the criterion. Both fixes are
+decision [C30](../decisions.md#confirmed-decisions).
+
+## Refinements (C30)
+
+- **Jackknife over the copies** (`correction_jackknife`): the K copies are averaged in
+  two halves, a and b. The rate is linear in the bilinears, so the rate of all the
+  copies is R = (R_a + R_b)/2, and each event contributes
+  2 ln R − (ln R_a + ln R_b)/2, which has no 1/K bias. The copies are those of C27 (the
+  halves average to the C27 bilinears), so the comparison with C27 is paired.
+- **Mixing clock** (`clock_shift`): with a time correction, the data and the
+  normalisation moments are evaluated at the measured τ − σ_t² (σ_t as assumed by the
+  correction); the window still cuts the measured τ.
+
+Studies: `configs/study/resolution_correction_c30_{default,inflated}.yaml`, on the stored
+toys of Phase 14 (100 each), with the corrected scenarios of C27 and
+`time_0.10_corrected`, `momentum_x2_corrected`.
+
+### Results
+
+Running.

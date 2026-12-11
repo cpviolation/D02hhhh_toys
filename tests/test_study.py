@@ -1,5 +1,6 @@
 """Phase 7: scenarios and the study driver."""
 
+import dataclasses
 import functools
 import json
 import operator
@@ -635,6 +636,8 @@ def test_correction_scenarios():
         Scenario("x", time_resolution=0.05, time_correction=True, correction_scale=0)
     with pytest.raises(ValueError, match="correction_copies"):
         make_config(correction_copies=0)
+    with pytest.raises(ValueError, match="even correction_copies"):
+        make_config(correction_copies=3, correction_jackknife=True)
     both = Scenario(
         "both",
         time_resolution=0.05,
@@ -687,6 +690,25 @@ def test_time_smeared_normalisation(subset_model):
     mean_tau = {k: m.mean_tau_powers[1] for k, m in wide.items()}
     assert mean_tau["plain"] > 1.9  # e^-tau on [1, 10): 2 - 9 e^-9 / (1 - e^-9)
     assert mean_tau["smeared"] > mean_tau["plain"] + 0.1
+    # C30: the same events, with the moments at the measured decay time minus sigma_t^2
+    shifted = shared_normalisation_moments(
+        subset_model,
+        2000,
+        5,
+        keys,
+        time_smearing={"zero": 0.0, "smeared": 0.1},
+        draw_window=(0.5, 10.5),
+        clock_shift=True,
+        **kwargs,
+    )
+    np.testing.assert_array_equal(shifted["plain"].aa, moments["plain"].aa)
+    np.testing.assert_array_equal(shifted["zero"].aa, moments["zero"].aa)
+    assert shifted["smeared"].count == 2000
+    np.testing.assert_allclose(
+        shifted["smeared"].mean_tau_powers[1],
+        moments["smeared"].mean_tau_powers[1] - 0.01,
+        rtol=1e-12,
+    )
 
 
 def test_convolved_bilinears(subset_model, tmp_path):
@@ -718,6 +740,17 @@ def test_convolved_bilinears(subset_model, tmp_path):
     keep[::3] = True
     part = convolved_bilinears(subset_model, lab[keep], nominal, 3, [1], keep)
     np.testing.assert_allclose(part[0], first[0][keep], rtol=1e-12)
+    # C30: the two halves of the copies average to all of them
+    with pytest.raises(ValueError, match="even number"):
+        convolved_bilinears(subset_model, lab, nominal, 3, [1], halves=True)
+    whole = convolved_bilinears(subset_model, lab, nominal, 4, [1])
+    halves = convolved_bilinears(subset_model, lab, nominal, 4, [1], halves=True)
+    assert len(halves) == 6
+    for k in range(3):
+        np.testing.assert_allclose(
+            (halves[k] + halves[k + 3]) / 2, whole[k], rtol=1e-12, atol=1e-15
+        )
+    assert not np.allclose(halves[0], halves[3])
 
 
 CORRECTED_SCENARIOS = [
@@ -787,3 +820,26 @@ def test_run_study_with_corrections(tmp_path):
     (again,) = read_records(tmp_path / "again")
     for name, r in results.items():
         assert again["results"][name]["values"] == r["values"]
+    # C30 on the same toys: the clock shift moves only the time-corrected normalisation
+    # and fits; the uncorrected scenarios are unchanged
+    refined = dataclasses.replace(
+        config, correction_copies=4, correction_jackknife=True, clock_shift=True
+    )
+    run_study(refined, tmp_path / "c30", toys_from=tmp_path, log=lambda m: None)
+    shifted = {
+        s["name"]: load_moments(tmp_path / "c30" / "norm" / f"{s['name']}.npz")
+        for s in CORRECTED_SCENARIOS
+    }
+    np.testing.assert_array_equal(shifted[CLOSURE].aa, norm[CLOSURE].aa)
+    np.testing.assert_allclose(
+        shifted["time_corrected"].mean_tau_powers[1],
+        norm["time_corrected"].mean_tau_powers[1] - 0.05**2,
+        rtol=1e-12,
+    )
+    (c30,) = read_records(tmp_path / "c30")
+    for name in (CLOSURE, "time", "momentum", "both"):
+        assert c30["results"][name]["values"] == results[name]["values"]
+    for name in ("time_corrected", "momentum_corrected", "both_corrected"):
+        assert c30["results"][name]["valid"]
+        assert c30["results"][name]["n_data"] == n_data[name]
+        assert c30["results"][name]["values"] != results[name]["values"]

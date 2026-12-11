@@ -52,6 +52,13 @@ scenario has:
     new smearings of each reconstructed event (:func:`convolved_bilinears`), and the
     normalisation keeps the true kinematics.
 
+  Two refinements (C30), both off by default so that the C27 studies are reproduced:
+  ``clock_shift`` evaluates the mixing terms of the time-corrected scenarios at the
+  measured decay time minus :math:`\sigma_t^2`, in the data and in the normalisation
+  moments (the window still cuts the measured one); ``correction_jackknife`` keeps the
+  averages over the two halves of the copies, and the data term removes the :math:`1/K`
+  bias of the log of an average (:func:`.fit._jackknife_log_rate`).
+
 The scenario named ``closure`` must be ``full`` without overrides, resolution or
 correction.
 
@@ -219,6 +226,8 @@ class StudyConfig:
     norm_chunk: int = 250_000  # accepted normalisation events per chunk (parallel unit)
     resolution_margin: float = 5.0  # true-tau window: wider by this many sigma_t (C22)
     correction_copies: int = 20  # K re-smearings per event of momentum_correction (C27)
+    correction_jackknife: bool = False  # C30: jackknife over two halves of the copies
+    clock_shift: bool = False  # C30: time correction at the measured tau - sigma_t^2
     # per-track momentum resolution at scale 1 (C23): MomentumResolution fields
     momentum_resolution_model: dict[str, float] = field(default_factory=dict)
     base_dir: str = "."
@@ -254,6 +263,12 @@ class StudyConfig:
             raise ValueError(msg)
         if self.correction_copies < 1:
             msg = f"correction_copies must be >= 1, got {self.correction_copies}"
+            raise ValueError(msg)
+        if self.correction_jackknife and self.correction_copies % 2:
+            msg = (
+                "correction_jackknife needs an even correction_copies,"
+                f" got {self.correction_copies}"
+            )
             raise ValueError(msg)
         if self.max_time_resolution and self.norm_method == "proposal":
             # that normalisation reuses the toy generator, whose window is then wider
@@ -433,6 +448,7 @@ def base_chunks(
         smearing=smearing,
         time_smearing=time_smearing,
         draw_window=config.generation_window() if time_smearing else None,
+        clock_shift=config.clock_shift,
     )
 
 
@@ -663,7 +679,9 @@ def convolved_bilinears(
     copies: int,
     seed: np.random.SeedSequence | list[int],
     keep: np.ndarray | None = None,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    *,
+    halves: bool = False,
+) -> tuple[np.ndarray, ...]:
     r"""The bilinears :math:`|A_f|^2, |\bar{A}_f|^2, A_f^*\bar{A}_f` averaged over ``copies`` smearings of the reconstructed laboratory momenta ``lab`` (C27, B2).
 
     Each copy smears ``lab`` again with ``resolution`` (and its mass constraint), and
@@ -675,20 +693,29 @@ def convolved_bilinears(
     and component for every event of the toy; ``keep`` selects the events of ``lab``
     among them, so that scenarios with different decay-time cuts see the same draws for
     the same event.
+
+    With ``halves`` (C30, ``copies`` even), the six averages over the first and the
+    second half of the copies; their mean is the average over all of them.
     """
+    if halves and copies % 2:
+        msg = f"halves needs an even number of copies, got {copies}"
+        raise ValueError(msg)
     rng = np.random.default_rng(seed)
     n = len(lab)
-    aa, bb = np.zeros(n), np.zeros(n)
-    ab = np.zeros(n, dtype=complex)
-    for _ in range(copies):
+    parts = 2 if halves else 1
+    sums = [
+        [np.zeros(n), np.zeros(n), np.zeros(n, dtype=complex)] for _ in range(parts)
+    ]
+    for k in range(copies):
         draws = rng.standard_normal(((n if keep is None else len(keep)), 4, 3))
         if keep is not None:
             draws = draws[keep]
         a, a_bar = model.amplitudes(reconstruct(lab, draws, resolution))
+        aa, bb, ab = sums[k * parts // copies]
         aa += np.abs(a) ** 2
         bb += np.abs(a_bar) ** 2
         ab += np.conj(a) * a_bar
-    return aa / copies, bb / copies, ab / copies
+    return tuple(b / (copies // parts) for part in sums for b in part)
 
 
 def measured_data(
@@ -749,6 +776,7 @@ def measured_data(
                         correction,
                         config.correction_copies,
                         correction_seeds[tag],
+                        halves=config.correction_jackknife,
                     )
                 bilinears = tuple(b[keep] for b in cache[key])
         data[tag] = RateSample(
@@ -758,6 +786,13 @@ def measured_data(
             bilinears=bilinears,
         )
     return data
+
+
+def clock_shifted(data: dict[int, RateSample], sigma: float) -> dict[int, RateSample]:
+    r"""The data with the mixing terms at :math:`\tau - \sigma^2` (C30): the convolution of each :math:`e^{-a\tau}` with a Gaussian resolution, for :math:`\tau \gg \sigma`, up to a constant factor."""
+    return {
+        tag: dataclasses.replace(d, tau=d.tau - sigma**2) for tag, d in data.items()
+    }
 
 
 def correction_seeds(
@@ -821,6 +856,8 @@ def run_toy(index: int) -> dict[str, Any]:
     for scenario in config.scenarios:
         norm = norms[scenario.name]
         data = datasets[scenario.data_key]
+        if config.clock_shift and scenario.time_correction:
+            data = clock_shifted(data, scenario.assumed_time_resolution)
         nll = MixingNLL(data, {D0: norm, D0BAR: norm})
         results[scenario.name] = _fit_record(fit(nll, config.parameters))
         results[scenario.name]["n_data"] = [len(data[D0]), len(data[D0BAR])]

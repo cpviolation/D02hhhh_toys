@@ -48,11 +48,17 @@ acts on the true :math:`\tau`, the window and the moments on the measured decay 
 :math:`\tau + \sigma_t z`, as the data term evaluates the rate there. The true decay
 times are then drawn in the wider ``draw_window`` for all models of the bunch (the others
 keep their true :math:`\tau` in the window), and the draws :math:`z` are shared by all
-smeared models, so all models keep common random numbers.
+smeared models, so all models keep common random numbers. With ``clock_shift`` (C30)
+their moments are taken at :math:`\tau + \sigma_t z - \sigma_t^2`, where the data term
+then evaluates the mixing terms (:func:`.study.measured_data`): for
+:math:`\tau \gg \sigma_t` the convolution turns each :math:`e^{-a\tau}` of the rate into
+:math:`e^{-a\tau + a^2\sigma_t^2/2}`, i.e. the mixing terms at :math:`\tau - \sigma_t^2`
+up to a constant factor. The window still cuts the measured decay time.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 from typing import TYPE_CHECKING
 
@@ -334,13 +340,15 @@ def shared_normalisation_moments(
     smearing: Mapping[Hashable, MomentumResolution] | None = None,
     time_smearing: Mapping[Hashable, float] | None = None,
     draw_window: tuple[float, float] | None = None,
+    clock_shift: bool = False,
 ) -> dict[Hashable, NormMoments]:
-    """:func:`normalisation_moments` for several acceptance models at once, sharing the candidates and the amplitudes.
+    r""":func:`normalisation_moments` for several acceptance models at once, sharing the candidates and the amplitudes.
 
     Each model gets exactly the moments of ``normalisation_moments(...,
     acceptance=acceptances[key])`` with the same arguments. The models in ``smearing``
     are reconstructed with that momentum resolution, those in ``time_smearing`` cut on
-    the measured decay time (module docstring).
+    the measured decay time, and with ``clock_shift`` have their moments at the
+    measured decay time minus :math:`\sigma_t^2` (module docstring).
     """
     if method not in {"peaked", "flat"}:
         msg = f"Shared normalisation samples need 'peaked' or 'flat', not {method!r}"
@@ -361,6 +369,10 @@ def shared_normalisation_moments(
         draw_window,
     ):
         for key, sample in bunch.items():
+            if clock_shift and time_smearing and key in time_smearing:
+                sample = dataclasses.replace(
+                    sample, tau=sample.tau - time_smearing[key] ** 2
+                )
             moments = NormMoments.from_sample(
                 sample, order=order, components=components
             )

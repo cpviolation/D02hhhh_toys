@@ -7,9 +7,9 @@ time-dependent amplitude fit of D0 → K⁺K⁻π⁺π⁻.
 The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 [aman-examples](https://github.com/cpviolation/aman-examples) at tag `0.3.0`.
 
-!!! warning "Open decision: P29"
-    Removing the two residuals of the resolution corrections (Phase 15) for the inflated
-    truth. See [Decisions](decisions.md#open-decisions).
+!!! success "No open decisions"
+    The refinements of the resolution corrections (C30) were confirmed on 2026-12-11.
+    See [Decisions](decisions.md).
 
 ## Status
 
@@ -31,7 +31,7 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 | 12 | Phase-space (momentum) resolution | done ([#9](https://github.com/cpviolation/D02hhhh_toys/pull/9)) | [phase-space resolution](notes/ps_resolution.md) |
 | 13 | Accept-reject ceiling from the supremum of \|A\|²/r | done ([#10](https://github.com/cpviolation/D02hhhh_toys/pull/10)) | [ceiling](notes/ceiling.md) |
 | 14 | Both resolutions together (C25) | done ([#11](https://github.com/cpviolation/D02hhhh_toys/pull/11)) | [both resolutions](notes/combined_resolution.md) |
-| 15 | Correcting the resolution bias (C27) | results in ([#13](https://github.com/cpviolation/D02hhhh_toys/pull/13)); P29 open | [resolution correction](notes/resolution_correction.md) |
+| 15 | Correcting the resolution bias (C27) | running C30 refits ([#13](https://github.com/cpviolation/D02hhhh_toys/pull/13)) | [resolution correction](notes/resolution_correction.md) |
 | 16 | Secondary D⁰ from b-hadron decays (C28) | confirmed, after Phase 15 | |
 
 The full plan is in the [study plan](TOY_STUDY_PLAN.md).

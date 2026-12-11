@@ -11,29 +11,7 @@ lists the confirmed decisions.
 
 ## Open decisions
 
-### P29 — Removing the residuals of the resolution corrections (Phase 15)
-
-With C27 and K = 20, the inflated truth (y_CP = 0.025) keeps a y_CP residual of
-−0.05 ± 0.02σ (nominal resolutions, criterion 0.05σ) and −0.16 ± 0.03σ (doubled,
-criterion 0.1σ). The diagnostics ([note](notes/resolution_correction.md#where-the-inflated-residual-comes-from))
-split the doubled case into two parts that add up:
-
-- **momentum, −0.11σ: the finite K.** The log of an average over K copies is biased by
-  about −Var/(2K⟨B⟩²). Paired on 20 toys, K = 80 moves y_CP by +0.065 ± 0.010σ against
-  K = 20; extrapolated in 1/K, the residual is −0.01σ.
-- **time, −0.05σ: the mixing clock.** B1 keeps the mixing terms at the measured τ; the
-  convolution puts them at τ − σ_t². The residual grows as σ_t² (−0.014σ → −0.052σ) and
-  with y_CP (+0.003σ for the default truth).
-
-| Option | What | Cost | Limits |
-|---|---|---|---|
-| **A** (recommended) | (1) Remove the 1/K bias by a jackknife over two halves of the copies: per event, ℓ = 2 log R(⟨B⟩_K) − ½[log R(⟨B⟩_{K/2,a}) + log R(⟨B⟩_{K/2,b})]. (2) With a time correction, evaluate the mixing terms of the data and of the normalisation moments at τ − σ_t² (the exact Gaussian convolution of each e^{−aτ} for τ ≫ σ_t). Test: refit the stored toys of both truths (100 each) with K = 20, plus `time_0.10_corrected`. | Two more sets of 3 bilinears per event (memory only; same amplitude evaluations); a few lines for the clock shift. One refit run, about 1 day. | The jackknife removes the 1/K term, not 1/K²; slightly larger per-toy variance. The clock shift needs the assumed σ_t, as B1 already does. |
-| B | K = 80 and the clock shift. | Generation 2× longer per toy (1980 s against 940 s for more scenarios); memory 4×. | Leaves −0.03σ (momentum, ×2, 1/K) at 4× the memory. |
-| C | Keep C27 as is and quote the residuals as a systematic (≤ 0.05σ at nominal resolutions). | none | The default truth already meets the criterion; the inflated one fails it at ×2. |
-
-Recommendation: **A**. Both fixes are cheap and target causes measured with paired
-toys. The unexplained x_CP shift of `time_0.10` (−0.04 ± 0.01σ, not removed by B1) would
-be checked in the same run.
+None at the moment.
 
 ## Confirmed decisions
 
@@ -68,6 +46,7 @@ be checked in the same run.
 | C27 | 2026-12-11 | Correcting the resolution bias (was P26: B, as recommended). B1 (time): the normalisation sample smeared like the data: acceptance at the true τ, window cut **and moments** at the measured τ; the data term unchanged (for τ ≫ σ_t a Gaussian resolution only shifts the mixing clock by σ_t²). *Amended the same day:* P26 had the moments at the true τ; a test on 4 stored toys showed that this leaves the bias (−0.24σ against −0.23σ uncorrected on one toy), while moments at the measured τ remove it (σ_t = 0.05: −0.12 → +0.01σ; 0.10: −0.50 → −0.03σ). The data term evaluates the rate at the measured τ, so the normalisation must integrate it over the measured-τ distribution ([note](notes/resolution_correction.md#why-two-different-corrections)). B2 (momentum): the data term uses \|A_f\|², \|Ā_f\|², A_f*Ā_f averaged over K = 20 new smearings of each reconstructed event (same model and mass constraint), the normalisation the true kinematics. Tested by refitting the stored Phase 14 toys: uncorrected, B1, B2, both, both ×2, and both with the assumed resolutions scaled by 0.8 and 1.2; K = 80 on 20 toys. Success: \|Δy_CP\| ≤ 0.05σ (nominal), ≤ 0.1σ (×2). | `time_correction`, `momentum_correction`, `correction_scale`, `correction_copies`; `configs/study/resolution_correction_*.yaml`, [resolution correction](notes/resolution_correction.md) |
 | C28 | 2026-12-11 | Secondary D⁰ from b-hadron decays, Phase 16 (was P27: A, as recommended). Kinematic model: b hadron with the emulator's production spectrum (p₀ × m_B/m_D), m = 5.28 GeV, cτ = 456 µm; b → D⁰X two-body with m_X uniform in [0.5, 3.0] GeV, isotropic; the D⁰ mixes from its own vertex; τ measured from the PV along the D⁰ momentum; IPχ²(D⁰) < 9 for all events (4 as a variation), σ_IP of the D⁰ from the IP resolution at its pT; the produced fraction tuned to 3% secondaries among the selected events in [1, 10). Scenarios: closure (prompt), ignored, ignored with IPχ² < 4, modelled mixture (f(τ) and Δ kernel from a large secondary sample), modelled with f × 0.8 and × 1.2. Toy values, to be tuned on Run 3 simulation. | Phase 16 |
 | C29 | 2026-12-11 | Staged evaluation of the amplitudes everywhere (was P28: A, as recommended): NumPy backend, 4× faster, agrees with the full chains to 1.4·10⁻¹³ of max \|A\|; the JAX backend keeps the full chains. | `AmplitudeModel(staged=True)` |
+| C30 | 2026-12-11 | Removing the residuals of the resolution corrections (was P29: A, as recommended). With C27 and K = 20 the inflated truth kept −0.05σ (nominal) and −0.16σ (×2) on y_CP, from the finite K (−0.11σ at ×2, ∝ 1/K) and the mixing-clock shift neglected by B1 (−0.05σ at ×2, ∝ σ_t² y_CP). (1) `correction_jackknife`: the data term uses the averages over the two halves of the K copies, 2 ln((R_a + R_b)/2) − (ln R_a + ln R_b)/2 per event, which removes the 1/K bias of the log of an average. (2) `clock_shift`: the time-corrected scenarios evaluate the mixing terms at the measured τ − σ_t², in the data and in the normalisation moments (the window still cuts the measured τ). Both off by default, so the C27 studies are reproduced. Tested by refitting the stored Phase 14 toys of both truths (100 each, K = 20, same copies), paired with the C27 studies, with `time_0.10_corrected` and `momentum_x2_corrected` added. | `correction_jackknife`, `clock_shift`; `configs/study/resolution_correction_c30_*.yaml`, [resolution correction](notes/resolution_correction.md) |
 
 ## Corrections to the plan
 
