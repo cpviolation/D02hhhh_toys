@@ -1,0 +1,30 @@
+# Phase 14: the decay-time resolution of Phase 11 (C22) and the momentum resolution of
+# Phase 12 (C23) in the same data (C25). The fit ignores both. Every shift is relative to
+# the closure (no resolution, the same toys); the single resolutions are repeated on these
+# toys, so the additivity of the shifts is tested within the study. With sigma_max = 0.10
+# the true decay times are generated in [1 - 5 sigma_max, 10 + 5 sigma_max) = [0.5, 10.5).
+# Run with --store-toys.
+name: combined_resolution_inflated
+truth: {x_cp_mix: 0.03, y_cp_mix: 0.025, dx_mix: 0.005, dy_mix: -0.003}
+n_per_tag: 120000  # 83% fall inside [1, 10): about 1.0e5 per tag, as in Phases 10-12
+n_norm: 40000000
+n_toys: 100
+seed: 20261209
+acceptance: ../acceptance/base.yaml
+backend: numpy
+norm_method: peaked
+tau_min: 1.0
+tau_max: 10.0
+# |A|^2/r ceiling (C24): the supremum is 3.2585 for kstar_fraction 0.2 and these couplings
+kstar_fraction: 0.2
+sampler_maximum: 3.5
+# sigma_p/p = a (+) b p, sigma_theta = theta_a (+) theta_b / p, at scale 1 (C23)
+momentum_resolution_model: {a: 0.005, b_per_gev: 5.0e-5, theta_a_mrad: 0.1, theta_b_mrad_gev: 1.0}
+scenarios:
+  - {name: closure, mode: full}
+  # one resolution at a time (Phases 11 and 12, on these toys)
+  - {name: time_0.05, mode: full, time_resolution: 0.05}
+  - {name: momentum_nominal, mode: full, momentum_resolution: 1.0}
+  # both; the normalisation is reconstructed like the data, with the D0 mass constraint
+  - {name: both_nominal, mode: full, time_resolution: 0.05, momentum_resolution: 1.0}
+  - {name: both_x2, mode: full, time_resolution: 0.10, momentum_resolution: 2.0}

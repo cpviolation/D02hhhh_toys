@@ -23,6 +23,7 @@ nav:
       - "Phase 11: time resolution": notes/time_resolution.md
       - "Phase 12: phase-space resolution": notes/ps_resolution.md
       - "Phase 13: accept-reject ceiling": notes/ceiling.md
+      - "Phase 14: both resolutions": notes/combined_resolution.md
 
 theme:
   name: material

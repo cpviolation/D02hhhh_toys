@@ -488,6 +488,79 @@ def test_run_study_with_momentum_resolution(tmp_path):
         assert again["results"][name]["values"] == r["values"]
 
 
+COMBINED_SCENARIOS = [
+    {"name": CLOSURE, "mode": "full"},
+    {"name": "time", "mode": "full", "time_resolution": 0.05},
+    {"name": "momentum", "mode": "full", "momentum_resolution": 1.0},
+    {
+        "name": "both",
+        "mode": "full",
+        "time_resolution": 0.05,
+        "momentum_resolution": 1.0,
+    },
+    {
+        "name": "both_x2",
+        "mode": "full",
+        "time_resolution": 0.10,
+        "momentum_resolution": 2.0,
+    },
+]
+
+
+@pytest.mark.parametrize("truth", ["default", "inflated"])
+def test_combined_resolution_configs(truth):
+    """The Phase 14 configs (C25): ceiling 3.5, window [0.5, 10.5), both resolutions."""
+    config = StudyConfig.from_yaml(
+        CONFIGS / "study" / f"combined_resolution_{truth}.yaml"
+    )
+    assert config.sampler_maximum == 3.5
+    assert config.kstar_fraction == 0.2
+    np.testing.assert_allclose(config.generation_window(), (0.5, 10.5))
+    both = {s.name: s.data_key for s in config.scenarios}
+    assert both["both_nominal"] == (0.05, 1.0, True)
+    assert both["both_x2"] == (0.10, 2.0, True)
+    assert len(set(both.values())) == len(both)
+
+
+def test_run_study_with_both_resolutions(tmp_path):
+    """Time and momentum resolution in the same data: the time cut of the first, the points of the second."""
+    config = make_config(
+        tau_min=1.0,
+        tau_max=10.0,
+        n_toys=1,
+        norm_check_parts=0,
+        scenarios=COMBINED_SCENARIOS,
+    )
+    np.testing.assert_allclose(config.generation_window(), (0.5, 10.5))
+    run_study(config, tmp_path, store_toys=True, log=lambda m: None)
+    toy = np.load(tmp_path / "toys" / "toy_00000.npz")
+    for tag in ("d0", "d0bar"):
+        assert 0.5 <= toy[f"{tag}_tau"].min() < 0.7
+        assert toy[f"{tag}_tau"].max() < 10.5
+    # the time resolution leaves the normalisation alone; the momentum one sets it
+    norm = {
+        name: load_moments(tmp_path / "norm" / f"{name}.npz")
+        for name in (CLOSURE, "time", "momentum", "both")
+    }
+    np.testing.assert_array_equal(norm["time"].aa, norm[CLOSURE].aa)
+    np.testing.assert_array_equal(norm["both"].aa, norm["momentum"].aa)
+    assert not np.array_equal(norm["both"].aa, norm[CLOSURE].aa)
+    (record,) = read_records(tmp_path)
+    results = record["results"]
+    assert all(r["valid"] for r in results.values())
+    # the momentum resolution does not move tau: the same events as the time one alone
+    assert results["both"]["n_data"] == results["time"]["n_data"]
+    assert results["time"]["n_data"] != results[CLOSURE]["n_data"]
+    assert results["momentum"]["n_data"] == results[CLOSURE]["n_data"]
+    values = {name: r["values"]["y_cp_mix"] for name, r in results.items()}
+    assert len(set(values.values())) == len(values)
+    # a refit of the stored toys gives the same results
+    run_study(config, tmp_path / "again", toys_from=tmp_path, log=lambda m: None)
+    (again,) = read_records(tmp_path / "again")
+    for name, r in results.items():
+        assert again["results"][name]["values"] == r["values"]
+
+
 def test_stored_toys_are_refitted(tmp_path):
     first, second = tmp_path / "first", tmp_path / "second"
     config = make_config(scenarios=[{"name": CLOSURE, "mode": "full"}], n_toys=2)

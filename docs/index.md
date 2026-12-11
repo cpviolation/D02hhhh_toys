@@ -29,6 +29,7 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 | 11 | Decay-time resolution (ignored by the fit) | done ([#8](https://github.com/cpviolation/D02hhhh_toys/pull/8)) | [time resolution](notes/time_resolution.md) |
 | 12 | Phase-space (momentum) resolution | done ([#9](https://github.com/cpviolation/D02hhhh_toys/pull/9)) | [phase-space resolution](notes/ps_resolution.md) |
 | 13 | Accept-reject ceiling from the supremum of \|A\|²/r | done ([#10](https://github.com/cpviolation/D02hhhh_toys/pull/10)) | [ceiling](notes/ceiling.md) |
+| 14 | Both resolutions together (C25) | done ([#11](https://github.com/cpviolation/D02hhhh_toys/pull/11)) | [both resolutions](notes/combined_resolution.md) |
 
 The full plan is in the [study plan](TOY_STUDY_PLAN.md).
 [Decisions](decisions.md) lists where the code departs from it.
@@ -89,6 +90,11 @@ The full plan is in the [study plan](TOY_STUDY_PLAN.md).
 - **Phase 13** ([ceiling](notes/ceiling.md)): the supremum of \|A\|²/r over phase space
   is 3.2585, so the accept-reject ceiling of future studies is 3.5 instead of 5, and
   generation is 1.42× faster.
+
+- **Phase 14 results** ([both resolutions](notes/combined_resolution.md)): the time
+  resolution (σ_t = 0.05) and the momentum resolution (C23) together, ignored by the fit:
+    - shift y_CP by −0.30σ (default) and −0.28σ (inflated), the sum of their separate
+      shifts; −1.2σ with both doubled (4×); x_CP, Δx and Δy move by ≤ 0.1σ.
 
 ## Quick start
 
