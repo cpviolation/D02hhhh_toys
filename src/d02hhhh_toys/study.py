@@ -37,7 +37,23 @@ scenario has:
   keeps the true kinematics. The draws are fixed per toy, track and event, and need the
   laboratory momenta, which the toys then store. Only ``mode: full``.
 
-The scenario named ``closure`` must be ``full`` without overrides or resolution.
+- **corrections** of the resolutions in the fit (C27), with the resolutions assumed
+  scaled by ``correction_scale`` with respect to the true ones:
+
+  - ``time_correction`` (B1): the normalisation sample is smeared in decay time like
+    the data: acceptance at the true decay time, window and moments at the measured one
+    (:mod:`.normalisation`). The data term needs no change: for
+    :math:`\tau \gg \sigma_t` a Gaussian resolution multiplies each exponential of the
+    rate by :math:`e^{a^2\sigma_t^2/2}`, a shift of the mixing clock by
+    :math:`\sigma_t^2`. What it changes is the distribution of the measured decay
+    times, through the acceptance, which only the normalisation can follow.
+  - ``momentum_correction`` (B2): the data term uses the bilinears
+    :math:`|A_f|^2, |\bar{A}_f|^2, A_f^*\bar{A}_f` averaged over ``correction_copies``
+    new smearings of each reconstructed event (:func:`convolved_bilinears`), and the
+    normalisation keeps the true kinematics.
+
+The scenario named ``closure`` must be ``full`` without overrides, resolution or
+correction.
 
 **Common random numbers.** Every scenario's normalisation sample uses the same seed,
 so the scenarios differ only by their acceptance model. The emulator draws its random
@@ -100,11 +116,18 @@ from d02hhhh_toys.normalisation import (
     normalisation_moments,
     shared_normalisation_moments,
 )
-from d02hhhh_toys.resolution import MomentumResolution, reconstruct
+from d02hhhh_toys.resolution import (
+    MomentumResolution,
+    reconstruct,
+    reconstruct_lab,
+    rest_frame,
+)
 from d02hhhh_toys.timeevolution import D0, D0BAR, MixingParameters
 
 MODES = ("full", "factorised", "ignore_time", "ignore_ps", "none")
 CLOSURE = "closure"
+#: data key (Scenario.data_key) of the closure: no resolution
+CLOSURE_DATA = (0.0, 0.0, True, 0.0)
 
 
 @dataclass
@@ -116,6 +139,9 @@ class Scenario:
     momentum_resolution: float = 0.0  # scale of the study's momentum resolution (C23)
     mass_constraint: bool = True  # D0 mass constraint after the momentum smearing
     norm_resolution: bool = True  # reconstruct the normalisation sample the same way
+    time_correction: bool = False  # C27 B1: normalisation smeared like the data
+    momentum_correction: bool = False  # C27 B2: data bilinears averaged over smearings
+    correction_scale: float = 1.0  # assumed resolutions / true ones, in the corrections
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
@@ -130,13 +156,43 @@ class Scenario:
         if self.momentum_resolution and self.mode != "full":
             msg = f"Scenario {self.name!r}: momentum_resolution needs mode 'full'"
             raise ValueError(msg)
+        if self.time_correction and not self.time_resolution:
+            msg = f"Scenario {self.name!r}: time_correction needs a time_resolution"
+            raise ValueError(msg)
+        if self.momentum_correction and not self.momentum_resolution:
+            msg = f"Scenario {self.name!r}: momentum_correction needs a momentum_resolution"
+            raise ValueError(msg)
+        if self.correction_scale <= 0:
+            msg = f"Scenario {self.name!r}: correction_scale must be > 0"
+            raise ValueError(msg)
 
     @property
-    def data_key(self) -> tuple[float, float, bool]:
-        """What determines the scenario's data: (time resolution, momentum resolution, mass constraint)."""
+    def assumed_time_resolution(self) -> float:
+        """The decay-time resolution of the normalisation (0: none)."""
+        return (
+            self.time_resolution * self.correction_scale
+            if self.time_correction
+            else 0.0
+        )
+
+    @property
+    def assumed_momentum_resolution(self) -> float:
+        """The momentum-resolution scale of the re-smearing of the data (0: none)."""
+        if not self.momentum_correction:
+            return 0.0
+        return self.momentum_resolution * self.correction_scale
+
+    @property
+    def data_key(self) -> tuple[float, float, bool, float]:
+        """What determines the scenario's data: (time resolution, momentum resolution, mass constraint, scale of the re-smearing of :func:`convolved_bilinears`)."""
         if not self.momentum_resolution:
-            return (self.time_resolution, 0.0, True)
-        return (self.time_resolution, self.momentum_resolution, self.mass_constraint)
+            return (self.time_resolution, 0.0, True, 0.0)
+        return (
+            self.time_resolution,
+            self.momentum_resolution,
+            self.mass_constraint,
+            self.assumed_momentum_resolution,
+        )
 
 
 @dataclass
@@ -162,6 +218,7 @@ class StudyConfig:
     norm_check_parts: int = 4  # K of the normalisation-offset check (0: none)
     norm_chunk: int = 250_000  # accepted normalisation events per chunk (parallel unit)
     resolution_margin: float = 5.0  # true-tau window: wider by this many sigma_t (C22)
+    correction_copies: int = 20  # K re-smearings per event of momentum_correction (C27)
     # per-track momentum resolution at scale 1 (C23): MomentumResolution fields
     momentum_resolution_model: dict[str, float] = field(default_factory=dict)
     base_dir: str = "."
@@ -187,11 +244,16 @@ class StudyConfig:
             or closure[0].overrides
             or closure[0].time_resolution
             or closure[0].momentum_resolution
+            or closure[0].time_correction
+            or closure[0].momentum_correction
         ):
             msg = (
                 f"The study needs a {CLOSURE!r} scenario with mode 'full',"
                 " no overrides and no time resolution"
             )
+            raise ValueError(msg)
+        if self.correction_copies < 1:
+            msg = f"correction_copies must be >= 1, got {self.correction_copies}"
             raise ValueError(msg)
         if self.max_time_resolution and self.norm_method == "proposal":
             # that normalisation reuses the toy generator, whose window is then wider
@@ -258,16 +320,22 @@ SMEARED = "smeared:"
 
 
 def norm_key(scenario: Scenario) -> str:
-    """Key of the base sample of a scenario with an acceptance: :func:`acceptance_key`, or with the prefix :data:`SMEARED` if its normalisation is reconstructed with a momentum resolution."""
-    if scenario.momentum_resolution and scenario.norm_resolution:
-        return SMEARED + json.dumps(
-            {
-                "overrides": scenario.overrides,
-                "scale": scenario.momentum_resolution,
-                "mass_constraint": scenario.mass_constraint,
-            },
-            sort_keys=True,
-        )
+    """Key of the base sample of a scenario with an acceptance: :func:`acceptance_key`, or with the prefix :data:`SMEARED` if its normalisation is reconstructed with a momentum resolution or smeared in decay time (C27)."""
+    spec: dict[str, Any] = {}
+    if (
+        scenario.momentum_resolution
+        and scenario.norm_resolution
+        and not scenario.momentum_correction  # B2: the true kinematics
+    ):
+        spec |= {
+            "scale": scenario.momentum_resolution,
+            "mass_constraint": scenario.mass_constraint,
+        }
+    if scenario.time_correction:
+        spec["time_resolution"] = scenario.assumed_time_resolution
+    if spec:
+        spec["overrides"] = scenario.overrides
+        return SMEARED + json.dumps(spec, sort_keys=True)
     return acceptance_key(scenario.overrides)
 
 
@@ -316,6 +384,7 @@ def base_chunks(
     ] = {}  # one object per acceptance: shared decisions
     acceptances: dict[str, LHCbAcceptance | None] = {}
     smearing: dict[str, MomentumResolution] = {}
+    time_smearing: dict[str, float] = {}
     for key in keys:
         if key == NO_ACCEPTANCE:
             acceptances[key] = None
@@ -323,17 +392,20 @@ def base_chunks(
         if key.startswith(SMEARED):
             spec = json.loads(key.removeprefix(SMEARED))
             overrides = spec["overrides"]
-            smearing[key] = config.momentum_resolution(
-                spec["scale"], spec["mass_constraint"]
-            )
+            if "scale" in spec:
+                smearing[key] = config.momentum_resolution(
+                    spec["scale"], spec["mass_constraint"]
+                )
+            if "time_resolution" in spec:
+                time_smearing[key] = spec["time_resolution"]
         else:
             overrides = json.loads(key)
         plain = acceptance_key(overrides)
         if plain not in models:
             models[plain] = LHCbAcceptance(true.with_overrides(overrides))
         acceptances[key] = models[plain]
-    if smearing and config.norm_method == "proposal":
-        msg = "norm_method 'proposal' cannot be used with a momentum resolution"
+    if (smearing or time_smearing) and config.norm_method == "proposal":
+        msg = "norm_method 'proposal' cannot be used with a resolution"
         raise ValueError(msg)
     if config.norm_method == "proposal":
         return {
@@ -359,6 +431,8 @@ def base_chunks(
         tau_min=config.tau_min,
         kstar_fraction=config.kstar_fraction,
         smearing=smearing,
+        time_smearing=time_smearing,
+        draw_window=config.generation_window() if time_smearing else None,
     )
 
 
@@ -582,6 +656,41 @@ def momentum_draws(
     }
 
 
+def convolved_bilinears(
+    model: AmplitudeModel,
+    lab: np.ndarray,
+    resolution: MomentumResolution,
+    copies: int,
+    seed: np.random.SeedSequence | list[int],
+    keep: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    r"""The bilinears :math:`|A_f|^2, |\bar{A}_f|^2, A_f^*\bar{A}_f` averaged over ``copies`` smearings of the reconstructed laboratory momenta ``lab`` (C27, B2).
+
+    Each copy smears ``lab`` again with ``resolution`` (and its mass constraint), and
+    evaluates the amplitudes there. This approximates the average over the true points
+    given the reconstructed one: it neglects the variation of the phase-space density,
+    the acceptance and the resolution over the width of the resolution.
+
+    The draws of copy :math:`k` come from ``seed`` with one standard normal per track
+    and component for every event of the toy; ``keep`` selects the events of ``lab``
+    among them, so that scenarios with different decay-time cuts see the same draws for
+    the same event.
+    """
+    rng = np.random.default_rng(seed)
+    n = len(lab)
+    aa, bb = np.zeros(n), np.zeros(n)
+    ab = np.zeros(n, dtype=complex)
+    for _ in range(copies):
+        draws = rng.standard_normal(((n if keep is None else len(keep)), 4, 3))
+        if keep is not None:
+            draws = draws[keep]
+        a, a_bar = model.amplitudes(reconstruct(lab, draws, resolution))
+        aa += np.abs(a) ** 2
+        bb += np.abs(a_bar) ** 2
+        ab += np.conj(a) * a_bar
+    return aa / copies, bb / copies, ab / copies
+
+
 def measured_data(
     config: StudyConfig,
     toys: dict[int, ToySample],
@@ -591,11 +700,19 @@ def measured_data(
     resolution: MomentumResolution | None = None,
     momentum: dict[int, np.ndarray] | None = None,
     model: AmplitudeModel | None = None,
+    correction: MomentumResolution | None = None,
+    correction_seeds: dict[int, np.random.SeedSequence] | None = None,
+    cache: dict | None = None,
 ) -> dict[int, RateSample]:
     r"""The data of a scenario with resolution ``sigma``: :math:`\tau = \tau_\mathrm{true} + \sigma z`, cut to :math:`[\tau_\min, \tau_\max)`.
 
     With a momentum ``resolution`` the events are reconstructed from their laboratory
     momenta with the ``momentum`` draws, and the ``model`` amplitudes are evaluated there.
+    With a ``correction`` (C27, B2) the samples also carry the bilinears averaged over
+    ``config.correction_copies`` smearings with it (:func:`convolved_bilinears`, seeds
+    ``correction_seeds`` per tag). The reconstruction is done for all the events of the
+    toy, and kept in ``cache`` (if given) for the other scenarios of the toy that differ
+    only by the decay-time cut.
     Without any resolution and with the true decay times generated in the selection
     window, the toys are used as they are.
     """
@@ -609,16 +726,46 @@ def measured_data(
     for tag, toy in toys.items():
         tau = toy.tau + sigma * draws[tag] if sigma else toy.tau
         keep = (tau >= config.tau_min) & (tau < config.tau_max)
+        bilinears = None
         if resolution is None:
             amplitude, amplitude_bar = toy.amplitude[keep], toy.amplitude_bar[keep]
         else:
             if toy.lab is None:
                 msg = "The momentum resolution needs toys with their lab momenta"
                 raise ValueError(msg)
-            events = reconstruct(toy.lab[keep], momentum[tag][keep], resolution)
-            amplitude, amplitude_bar = model.amplitudes(events)
-        data[tag] = RateSample(tau[keep], amplitude, amplitude_bar)
+            cache = {} if cache is None else cache
+            key = (tag, resolution)
+            if key not in cache:
+                lab = reconstruct_lab(toy.lab, momentum[tag], resolution)
+                cache[key] = (lab, *model.amplitudes(rest_frame(lab)))
+            lab, amplitude, amplitude_bar = cache[key]
+            amplitude, amplitude_bar = amplitude[keep], amplitude_bar[keep]
+            if correction is not None:
+                key = (tag, resolution, correction)
+                if key not in cache:
+                    cache[key] = convolved_bilinears(
+                        model,
+                        lab,
+                        correction,
+                        config.correction_copies,
+                        correction_seeds[tag],
+                    )
+                bilinears = tuple(b[keep] for b in cache[key])
+        data[tag] = RateSample(
+            tau[keep],
+            amplitude,
+            amplitude_bar,
+            bilinears=bilinears,
+        )
     return data
+
+
+def correction_seeds(
+    config: StudyConfig, index: int
+) -> dict[int, np.random.SeedSequence]:
+    """Seeds of the re-smearing of :func:`convolved_bilinears` for toy ``index``, one per tag."""
+    seeds = np.random.SeedSequence([config.seed, 4, index]).spawn(2)
+    return dict(zip((D0, D0BAR), seeds, strict=True))
 
 
 def run_toy(index: int) -> dict[str, Any]:
@@ -652,8 +799,10 @@ def run_toy(index: int) -> dict[str, Any]:
         momentum_draws(config, index, toys) if config.uses_momentum_resolution else None
     )
     datasets = {}
-    for sigma, scale, constraint in sorted({s.data_key for s in config.scenarios}):
-        datasets[sigma, scale, constraint] = measured_data(
+    cache: dict = {}  # reconstructed events, shared by scenarios with other time cuts
+    for key in sorted({s.data_key for s in config.scenarios} | {CLOSURE_DATA}):
+        sigma, scale, constraint, assumed = key
+        datasets[key] = measured_data(
             config,
             toys,
             sigma,
@@ -661,6 +810,11 @@ def run_toy(index: int) -> dict[str, Any]:
             resolution=config.momentum_resolution(scale, constraint) if scale else None,
             momentum=momentum,
             model=_STATE["model"],
+            correction=(
+                config.momentum_resolution(assumed, constraint) if assumed else None
+            ),
+            correction_seeds=correction_seeds(config, index) if assumed else None,
+            cache=cache,
         )
     generated = time.time()
     results = {}
@@ -670,7 +824,7 @@ def run_toy(index: int) -> dict[str, Any]:
         nll = MixingNLL(data, {D0: norm, D0BAR: norm})
         results[scenario.name] = _fit_record(fit(nll, config.parameters))
         results[scenario.name]["n_data"] = [len(data[D0]), len(data[D0BAR])]
-    data = datasets[0.0, 0.0, True]
+    data = datasets[CLOSURE_DATA]
     parts = []
     for norm in _STATE["closure_parts"]:
         nll = MixingNLL(data, {D0: norm, D0BAR: norm})

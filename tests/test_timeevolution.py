@@ -12,6 +12,7 @@ from d02hhhh_toys.timeevolution import (
     MixingParameters,
     evolved_amplitude,
     rate,
+    rate_from_bilinears,
     time_functions,
 )
 
@@ -156,4 +157,30 @@ def test_jax_backend(amplitudes):
         np.asarray(f(0.004, 0.006, 0.001, -0.0005)),
         rate(tau, a, a_bar, params, D0),
         rtol=1e-12,
+    )
+
+
+@pytest.mark.parametrize("tag", [D0, D0BAR])
+def test_rate_from_bilinears(amplitudes, tag):
+    """The rate from the bilinears of one point is the rate; it is linear in them (C27)."""
+    tau, a, a_bar = amplitudes
+    p = MixingParameters.from_mixing(X, Y, QOP, PHI)
+    bilinears = np.abs(a) ** 2, np.abs(a_bar) ** 2, np.conj(a) * a_bar
+    expected = rate(tau, a, a_bar, p, tag, relative_to_decay=True)
+    np.testing.assert_allclose(
+        rate_from_bilinears(tau, *bilinears, p, tag), expected, rtol=1e-12
+    )
+    # the rate averaged over two points at the same decay time
+    b, b_bar = a[::-1], a_bar[::-1]
+    mean = [
+        (x + y) / 2
+        for x, y in zip(
+            bilinears,
+            (np.abs(b) ** 2, np.abs(b_bar) ** 2, np.conj(b) * b_bar),
+            strict=True,
+        )
+    ]
+    average = (expected + rate(tau, b, b_bar, p, tag, relative_to_decay=True)) / 2
+    np.testing.assert_allclose(
+        rate_from_bilinears(tau, *mean, p, tag), average, rtol=1e-12
     )

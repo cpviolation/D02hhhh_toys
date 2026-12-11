@@ -145,3 +145,38 @@ def rate(
     r = evolved_amplitude(tau, amplitude, amplitude_bar, parameters, tag, xp)
     value = xp.real(r * xp.conj(r))
     return value if relative_to_decay else value * xp.exp(-xp.asarray(tau))
+
+
+def rate_from_bilinears(
+    tau: Any,
+    aa: Any,
+    bb: Any,
+    ab: Any,
+    parameters: MixingParameters,
+    tag: int,
+    xp: Any = np,
+) -> Any:
+    r""":math:`|R_\mathrm{tag}|^2` (relative to :math:`e^{-\tau}`) from the bilinears :math:`|A_f|^2`, :math:`|\bar{A}_f|^2` and :math:`A_f^*\bar{A}_f`.
+
+    The rate is linear in them,
+
+    .. math::
+
+        |R_{D^0}|^2 = |c|^2 |A_f|^2 + |s|^2|\zeta|^2 |\bar{A}_f|^2
+            + 2\,\mathrm{Re}(\bar{c}s\,\zeta A_f^*\bar{A}_f), \quad \zeta = z_{CP} + \Delta z,
+
+    and for a :math:`\bar{D}^0` the same with :math:`A_f \leftrightarrow \bar{A}_f` and
+    :math:`\zeta = z_{CP} - \Delta z`. So averages of the bilinears over a resolution
+    give the rate averaged over it (:func:`.study.convolved_bilinears`).
+    """
+    z, dz = parameters.z_cp, parameters.delta_z
+    c, s = time_functions(tau, z, dz, xp)
+    cc, ss, cs = xp.real(c * xp.conj(c)), xp.real(s * xp.conj(s)), xp.conj(c) * s
+    if tag == D0:
+        zeta = z + dz
+        return cc * aa + ss * abs(zeta) ** 2 * bb + 2 * xp.real(cs * zeta * ab)
+    if tag == D0BAR:
+        zeta = z - dz
+        return cc * bb + ss * abs(zeta) ** 2 * aa + 2 * xp.real(cs * zeta * xp.conj(ab))
+    msg = f"tag must be {D0} or {D0BAR}, got {tag}"
+    raise ValueError(msg)

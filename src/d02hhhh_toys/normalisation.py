@@ -41,6 +41,14 @@ accepted events reconstructed, and its amplitudes evaluated at the reconstructed
 the weight and the decay time stay those of the true point, as for fully simulated
 events. The draws are shared by all smeared models of a bunch, and come from their own
 seed, so the other models are unchanged.
+
+**Decay-time resolution** (C27, B1): a model listed in ``time_smearing`` with a
+resolution :math:`\sigma_t` is reconstructed in decay time like the data: the acceptance
+acts on the true :math:`\tau`, the window and the moments on the measured decay time
+:math:`\tau + \sigma_t z`, as the data term evaluates the rate there. The true decay
+times are then drawn in the wider ``draw_window`` for all models of the bunch (the others
+keep their true :math:`\tau` in the window), and the draws :math:`z` are shared by all
+smeared models, so all models keep common random numbers.
 """
 
 from __future__ import annotations
@@ -192,6 +200,8 @@ def _shared_chunks(
     bunch_size: int,
     keep_components: bool,
     smearing: Mapping[Hashable, MomentumResolution],
+    time_smearing: Mapping[Hashable, float] | None = None,
+    draw_window: tuple[float, float] | None = None,
 ) -> Iterator[dict[Hashable, RateSample]]:
     """Accepted events of each bunch for several acceptance models, until each has ``size`` events.
 
@@ -199,7 +209,8 @@ def _shared_chunks(
     (common random numbers). The amplitudes are evaluated once per bunch, for the
     union of the events accepted by any model (models in ``smearing`` get their own
     amplitudes, at the reconstructed points). Models that are the same object share the
-    acceptance decision.
+    acceptance decision. Models in ``time_smearing`` cut the measured decay time
+    (module docstring); the true decay times are then drawn in ``draw_window``.
     """
     from d02hhhh_toys.resolution import reconstruct
 
@@ -209,12 +220,26 @@ def _shared_chunks(
         domain = d02kkpipi.phase_space_generator(model.model)
     seed_domain, seed_rng = _seeds(seed, 2)
     rng_domain, rng = NumpyUniformRNG(seed=seed_domain), np.random.default_rng(seed_rng)
+    time_smearing = time_smearing or {}
+    if time_smearing and draw_window is None:
+        msg = "A decay-time resolution of the normalisation needs a draw_window"
+        raise ValueError(msg)
+    draw = draw_window if time_smearing else window
     counts = dict.fromkeys(acceptances, 0)
     while min(counts.values()) < size:
         sample = domain.generate(bunch_size, rng_domain)
         p = from_sample(sample)
-        tau = truncated_exponential(bunch_size, *window, rng)
+        tau = truncated_exponential(bunch_size, *draw, rng)
         seed_acceptance = rng.integers(2**63)  # the same for every model
+        windows = {}  # per model: events whose (measured) decay time is in the window
+        measured_tau = {}  # per smeared model: the measured decay times
+        if time_smearing:
+            z = np.random.default_rng([seed_acceptance, 2]).standard_normal(bunch_size)
+            for key in acceptances:
+                measured = tau + time_smearing.get(key, 0.0) * z
+                windows[key] = (measured >= window[0]) & (measured < window[1])
+                if key in time_smearing:
+                    measured_tau[key] = measured
         indices = {}
         labs = {}
         decisions: dict[int, tuple[np.ndarray, np.ndarray | None]] = {}
@@ -236,12 +261,17 @@ def _shared_chunks(
                             None,
                         )
                 keep, lab = decisions[id(acceptance)]
+            passed = keep
+            if windows:
+                keep = keep & windows[key]
             index = np.flatnonzero(keep)[: size - counts[key]]
             counts[key] += len(index)
             if len(index):
                 indices[key] = index
                 if key in smearing:
-                    labs[key] = lab[: len(index)]
+                    # lab holds the events that passed, in order
+                    rows = np.searchsorted(np.flatnonzero(passed), index)
+                    labs[key] = lab[rows]
         if not indices:
             continue
         w = (
@@ -268,7 +298,7 @@ def _shared_chunks(
                 events = reconstruct(labs[key], draws[index], smearing[key])
                 comps, conjs = model.component_pair(events)
                 bunch[key] = RateSample(
-                    tau=tau[index],
+                    tau=measured_tau.get(key, tau)[index],
                     amplitude=comps @ model.couplings,
                     amplitude_bar=conjs @ model.couplings,
                     weight=w[index],
@@ -277,7 +307,7 @@ def _shared_chunks(
                 continue
             at = np.searchsorted(union, index)
             bunch[key] = RateSample(
-                tau=tau[index],
+                tau=measured_tau.get(key, tau)[index],
                 amplitude=amplitude[at],
                 amplitude_bar=amplitude_bar[at],
                 weight=w[index],
@@ -302,12 +332,15 @@ def shared_normalisation_moments(
     order: int = ORDER,
     components: bool = False,
     smearing: Mapping[Hashable, MomentumResolution] | None = None,
+    time_smearing: Mapping[Hashable, float] | None = None,
+    draw_window: tuple[float, float] | None = None,
 ) -> dict[Hashable, NormMoments]:
     """:func:`normalisation_moments` for several acceptance models at once, sharing the candidates and the amplitudes.
 
     Each model gets exactly the moments of ``normalisation_moments(...,
     acceptance=acceptances[key])`` with the same arguments. The models in ``smearing``
-    are reconstructed with that momentum resolution (module docstring).
+    are reconstructed with that momentum resolution, those in ``time_smearing`` cut on
+    the measured decay time (module docstring).
     """
     if method not in {"peaked", "flat"}:
         msg = f"Shared normalisation samples need 'peaked' or 'flat', not {method!r}"
@@ -324,6 +357,8 @@ def shared_normalisation_moments(
         bunch_size,
         components,
         smearing or {},
+        time_smearing,
+        draw_window,
     ):
         for key, sample in bunch.items():
             moments = NormMoments.from_sample(

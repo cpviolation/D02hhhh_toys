@@ -12,13 +12,21 @@ from conftest import SUBSET
 from d02hhhh_toys.acceptance import LHCbAcceptance
 from d02hhhh_toys.generate import ToySample
 from d02hhhh_toys.moments import decay_time_moments
-from d02hhhh_toys.normalisation import normalisation_moments, normalisation_sample
+from d02hhhh_toys.normalisation import (
+    normalisation_moments,
+    normalisation_sample,
+    shared_normalisation_moments,
+)
+from d02hhhh_toys.resolution import MomentumResolution, reconstruct
 from d02hhhh_toys.study import (
     CLOSURE,
+    SMEARED,
     Scenario,
     StudyConfig,
+    acceptance_key,
     base_chunks,
     base_moments,
+    convolved_bilinears,
     generation_key,
     load_moments,
     measured_data,
@@ -517,8 +525,8 @@ def test_combined_resolution_configs(truth):
     assert config.kstar_fraction == 0.2
     np.testing.assert_allclose(config.generation_window(), (0.5, 10.5))
     both = {s.name: s.data_key for s in config.scenarios}
-    assert both["both_nominal"] == (0.05, 1.0, True)
-    assert both["both_x2"] == (0.10, 2.0, True)
+    assert both["both_nominal"] == (0.05, 1.0, True, 0.0)
+    assert both["both_x2"] == (0.10, 2.0, True, 0.0)
     assert len(set(both.values())) == len(both)
 
 
@@ -604,3 +612,169 @@ def test_report_tables(tmp_path):
     assert "| factorised | a |" in text
     assert "ip+5%" not in text
     assert "10⁻³" in report([str(tmp_path / "a")], absolute=True)
+
+
+# --- corrections of the resolutions (C27)
+
+
+def test_correction_scenarios():
+    with pytest.raises(ValueError, match="time_correction needs"):
+        Scenario("x", time_correction=True)
+    with pytest.raises(ValueError, match="momentum_correction needs"):
+        Scenario("x", momentum_correction=True)
+    with pytest.raises(ValueError, match="correction_scale"):
+        Scenario("x", time_resolution=0.05, time_correction=True, correction_scale=0)
+    with pytest.raises(ValueError, match="correction_copies"):
+        make_config(correction_copies=0)
+    both = Scenario(
+        "both",
+        time_resolution=0.05,
+        momentum_resolution=1.0,
+        time_correction=True,
+        momentum_correction=True,
+        correction_scale=0.8,
+    )
+    assert both.data_key == (0.05, 1.0, True, 0.8)
+    np.testing.assert_allclose(both.assumed_time_resolution, 0.04)
+    # B2 normalises with the true kinematics, B1 smears the decay times
+    spec = json.loads(norm_key(both).removeprefix(SMEARED))
+    assert spec == {"overrides": {}, "time_resolution": both.assumed_time_resolution}
+    momentum = Scenario("m", momentum_resolution=1.0, momentum_correction=True)
+    assert norm_key(momentum) == acceptance_key({})
+    assert momentum.data_key == (0.0, 1.0, True, 1.0)
+
+
+def test_time_smeared_normalisation(subset_model):
+    """A model without smearing cuts the true decay time; a smeared one cuts the measured time and has its moments there."""
+    keys = {"plain": None, "zero": None, "smeared": None}
+    kwargs = {"tau_min": 1.0, "tau_max": 10.0, "bunch_size": 3000}
+    with pytest.raises(ValueError, match="draw_window"):
+        shared_normalisation_moments(
+            subset_model, 2000, 5, keys, time_smearing={"smeared": 0.1}, **kwargs
+        )
+    moments = shared_normalisation_moments(
+        subset_model,
+        2000,
+        5,
+        keys,
+        time_smearing={"zero": 0.0, "smeared": 0.1},
+        draw_window=(0.5, 10.5),
+        **kwargs,
+    )
+    np.testing.assert_array_equal(moments["zero"].aa, moments["plain"].aa)
+    assert not np.array_equal(moments["smeared"].aa, moments["plain"].aa)
+    assert moments["smeared"].count == moments["plain"].count == 2000
+    # a strongly smeared sample: measured decay times in the window, more of them high
+    wide = shared_normalisation_moments(
+        subset_model,
+        2000,
+        5,
+        keys,
+        time_smearing={"smeared": 1.0},
+        draw_window=(0.0, 15.0),
+        **kwargs,
+    )
+    assert wide["smeared"].tau_max < 10.0
+    mean_tau = {k: m.mean_tau_powers[1] for k, m in wide.items()}
+    assert mean_tau["plain"] > 1.9  # e^-tau on [1, 10): 2 - 9 e^-9 / (1 - e^-9)
+    assert mean_tau["smeared"] > mean_tau["plain"] + 0.1
+
+
+def test_convolved_bilinears(subset_model, tmp_path):
+    """Without resolution the average is the bilinears of the point; the copies are reproducible."""
+    config = make_config(
+        n_toys=1,
+        norm_check_parts=0,
+        scenarios=[
+            {"name": CLOSURE, "mode": "full"},
+            {"name": "m", "mode": "full", "momentum_resolution": 1.0},
+        ],
+    )
+    run_study(config, tmp_path, store_toys=True, log=lambda m: None)
+    lab = np.load(tmp_path / "toys" / "toy_00000.npz")["d0_lab"][:300]
+    point = MomentumResolution(scale=1e-9)
+    a, a_bar = subset_model.amplitudes(reconstruct(lab, np.zeros((300, 4, 3)), point))
+    aa, bb, ab = convolved_bilinears(subset_model, lab, point, 2, [1])
+    np.testing.assert_allclose(aa, np.abs(a) ** 2, rtol=1e-6)
+    np.testing.assert_allclose(bb, np.abs(a_bar) ** 2, rtol=1e-6)
+    np.testing.assert_allclose(ab, np.conj(a) * a_bar, rtol=1e-6, atol=1e-12)
+    nominal = MomentumResolution()
+    first = convolved_bilinears(subset_model, lab, nominal, 3, [1])
+    again = convolved_bilinears(subset_model, lab, nominal, 3, [1])
+    for x, y in zip(first, again, strict=True):
+        np.testing.assert_array_equal(x, y)
+    assert not np.allclose(first[0], aa)
+    # a subset of events sees the draws of those events
+    keep = np.zeros(300, dtype=bool)
+    keep[::3] = True
+    part = convolved_bilinears(subset_model, lab[keep], nominal, 3, [1], keep)
+    np.testing.assert_allclose(part[0], first[0][keep], rtol=1e-12)
+
+
+CORRECTED_SCENARIOS = [
+    *COMBINED_SCENARIOS[:4],
+    {
+        "name": "time_corrected",
+        "mode": "full",
+        "time_resolution": 0.05,
+        "time_correction": True,
+    },
+    {
+        "name": "momentum_corrected",
+        "mode": "full",
+        "momentum_resolution": 1.0,
+        "momentum_correction": True,
+    },
+    {
+        "name": "both_corrected",
+        "mode": "full",
+        "time_resolution": 0.05,
+        "momentum_resolution": 1.0,
+        "time_correction": True,
+        "momentum_correction": True,
+    },
+    {
+        "name": "both_corrected_0.8",
+        "mode": "full",
+        "time_resolution": 0.05,
+        "momentum_resolution": 1.0,
+        "time_correction": True,
+        "momentum_correction": True,
+        "correction_scale": 0.8,
+    },
+]
+
+
+def test_run_study_with_corrections(tmp_path):
+    """B1 changes only the normalisation, B2 only the data term (C27)."""
+    config = make_config(
+        tau_min=1.0,
+        tau_max=10.0,
+        n_toys=1,
+        norm_check_parts=0,
+        correction_copies=3,
+        scenarios=CORRECTED_SCENARIOS,
+    )
+    run_study(config, tmp_path, store_toys=True, log=lambda m: None)
+    norm = {
+        s["name"]: load_moments(tmp_path / "norm" / f"{s['name']}.npz")
+        for s in CORRECTED_SCENARIOS
+    }
+    np.testing.assert_array_equal(norm["momentum_corrected"].aa, norm[CLOSURE].aa)
+    np.testing.assert_array_equal(norm["both_corrected"].aa, norm["time_corrected"].aa)
+    assert not np.array_equal(norm["time_corrected"].aa, norm[CLOSURE].aa)
+    assert not np.array_equal(norm["both_corrected_0.8"].aa, norm["both_corrected"].aa)
+    (record,) = read_records(tmp_path)
+    results = record["results"]
+    assert all(r["valid"] for r in results.values())
+    n_data = {name: r["n_data"] for name, r in results.items()}
+    assert n_data["time_corrected"] == n_data["time"]
+    assert n_data["momentum_corrected"] == n_data[CLOSURE]
+    assert n_data["both_corrected"] == n_data["both"]
+    values = {name: r["values"]["y_cp_mix"] for name, r in results.items()}
+    assert len(set(values.values())) == len(values)
+    # a refit of the stored toys gives the same results
+    run_study(config, tmp_path / "again", toys_from=tmp_path, log=lambda m: None)
+    (again,) = read_records(tmp_path / "again")
+    for name, r in results.items():
+        assert again["results"][name]["values"] == r["values"]

@@ -45,7 +45,7 @@ import iminuit
 import numpy as np
 
 from d02hhhh_toys.moments import TRUNCATION_TOLERANCE, NormMoments
-from d02hhhh_toys.timeevolution import MixingParameters, rate
+from d02hhhh_toys.timeevolution import MixingParameters, rate, rate_from_bilinears
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -54,6 +54,8 @@ if TYPE_CHECKING:
 
 SCALE = 1e-3
 PARAMETERS = ("x_cp_mix", "y_cp_mix", "dx_mix", "dy_mix")
+#: length of RateSample.rate_inputs with averaged bilinears (τ and three bilinears)
+BILINEAR_INPUTS = 4
 #: value of -ln L where it is not finite
 NON_FINITE_PENALTY = 1e30
 
@@ -67,6 +69,18 @@ class RateSample:
     amplitude_bar: np.ndarray
     weight: np.ndarray | None = None
     components: tuple[np.ndarray, np.ndarray] | None = field(default=None, repr=False)
+    #: :math:`\langle|A_f|^2\rangle, \langle|\bar{A}_f|^2\rangle, \langle A_f^*\bar{A}_f\rangle`
+    #: averaged over a resolution: if set, the data term uses them instead of the amplitudes
+    bilinears: tuple[np.ndarray, np.ndarray, np.ndarray] | None = field(
+        default=None, repr=False
+    )
+
+    @property
+    def rate_inputs(self) -> tuple[np.ndarray, ...]:
+        """What :func:`_tag_nll` needs: (τ, A_f, Ā_f), or (τ, ⟨|A_f|²⟩, ⟨|Ā_f|²⟩, ⟨A_f*Ā_f⟩)."""
+        if self.bilinears is None:
+            return (self.tau, self.amplitude, self.amplitude_bar)
+        return (self.tau, *self.bilinears)
 
     def __len__(self) -> int:
         return len(self.tau)
@@ -114,7 +128,7 @@ def _as_moments(
 def _tag_nll(
     p: MixingParameters,
     tag: int,
-    data: tuple[np.ndarray, np.ndarray, np.ndarray],
+    data: tuple[np.ndarray, ...],
     norm: Normalisation,
     couplings: np.ndarray | None = None,
 ) -> float:
@@ -122,7 +136,10 @@ def _tag_nll(
     # moment series no longer converges: return a large finite value instead, which
     # Migrad handles as a bad step
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-        r_data = rate(*data, p, tag, relative_to_decay=True)
+        if len(data) == BILINEAR_INPUTS:
+            r_data = rate_from_bilinears(*data, p, tag)
+        else:
+            r_data = rate(*data, p, tag, relative_to_decay=True)
         if isinstance(norm, NormMoments):
             if norm.truncation(p) > TRUNCATION_TOLERANCE:
                 return NON_FINITE_PENALTY
@@ -176,7 +193,7 @@ class MixingNLL:
         total = 0.0
         for tag, d in self.data.items():
             n = self.normalisation[tag]
-            total += _tag_nll(p, tag, (d.tau, d.amplitude, d.amplitude_bar), n)
+            total += _tag_nll(p, tag, d.rate_inputs, n)
         return float(total)
 
 
