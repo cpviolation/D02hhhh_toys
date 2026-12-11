@@ -129,6 +129,19 @@ def reconstruct(
     lab: np.ndarray, draws: np.ndarray, resolution: MomentumResolution
 ) -> np.ndarray:
     """The reconstructed events ``(N, 4, 4)`` in their rest frame, from the true laboratory four-momenta ``lab`` and the draws ``z`` (module docstring)."""
+    return rest_frame(reconstruct_lab(lab, draws, resolution))
+
+
+def rest_frame(lab: np.ndarray) -> np.ndarray:
+    """Events ``(N, 4, 4)`` boosted from the laboratory to the rest frame of their four daughters."""
+    total = lab.sum(axis=1)
+    return boost(lab, -total[:, :3] / total[:, 3:4])
+
+
+def reconstruct_lab(
+    lab: np.ndarray, draws: np.ndarray, resolution: MomentumResolution
+) -> np.ndarray:
+    """The reconstructed laboratory four-momenta ``(N, 4, 4)`` (:func:`reconstruct` before the boost to the rest frame)."""
     masses = _masses(lab)
     p3 = smear_momenta(lab, draws, resolution)
     if resolution.mass_constraint and resolution.scale > 0:
@@ -139,8 +152,6 @@ def reconstruct(
         st = (p * resolution.sigma_theta(p))[..., None, None]
         covariance = sp**2 * outer + st**2 * (np.eye(3) - outer)
         p3 = mass_constrain(p3, masses, _masses(lab.sum(axis=1)), covariance)
-    p4 = np.concatenate(
+    return np.concatenate(
         [p3, np.sqrt(np.sum(p3**2, axis=-1) + masses**2)[..., None]], axis=-1
     )
-    total = p4.sum(axis=1)
-    return boost(p4, -total[:, :3] / total[:, 3:4])

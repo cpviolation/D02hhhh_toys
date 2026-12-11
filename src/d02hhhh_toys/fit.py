@@ -45,7 +45,7 @@ import iminuit
 import numpy as np
 
 from d02hhhh_toys.moments import TRUNCATION_TOLERANCE, NormMoments
-from d02hhhh_toys.timeevolution import MixingParameters, rate
+from d02hhhh_toys.timeevolution import MixingParameters, rate, rate_from_bilinears
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -54,6 +54,10 @@ if TYPE_CHECKING:
 
 SCALE = 1e-3
 PARAMETERS = ("x_cp_mix", "y_cp_mix", "dx_mix", "dy_mix")
+#: length of RateSample.rate_inputs with averaged bilinears (τ and three bilinears)
+BILINEAR_INPUTS = 4
+#: the same with the bilinears of two halves of the copies (C30: jackknife)
+JACKKNIFE_INPUTS = 7
 #: value of -ln L where it is not finite
 NON_FINITE_PENALTY = 1e30
 
@@ -67,6 +71,18 @@ class RateSample:
     amplitude_bar: np.ndarray
     weight: np.ndarray | None = None
     components: tuple[np.ndarray, np.ndarray] | None = field(default=None, repr=False)
+    #: :math:`\langle|A_f|^2\rangle, \langle|\bar{A}_f|^2\rangle, \langle A_f^*\bar{A}_f\rangle`
+    #: averaged over a resolution: if set, the data term uses them instead of the amplitudes.
+    #: Six arrays are the averages over two halves of the copies (first half, then
+    #: second): the data term is then the jackknife of :func:`_jackknife_log_rate` (C30).
+    bilinears: tuple[np.ndarray, ...] | None = field(default=None, repr=False)
+
+    @property
+    def rate_inputs(self) -> tuple[np.ndarray, ...]:
+        """What :func:`_tag_nll` needs: (τ, A_f, Ā_f), or (τ, ⟨|A_f|²⟩, ⟨|Ā_f|²⟩, ⟨A_f*Ā_f⟩) (and the same for the second half of the copies)."""
+        if self.bilinears is None:
+            return (self.tau, self.amplitude, self.amplitude_bar)
+        return (self.tau, *self.bilinears)
 
     def __len__(self) -> int:
         return len(self.tau)
@@ -111,10 +127,25 @@ def _as_moments(
     return NormMoments.from_sample(norm, components=components)
 
 
+def _jackknife_log_rate(
+    tau: np.ndarray, halves: tuple[np.ndarray, ...], p: MixingParameters, tag: int
+) -> np.ndarray:
+    r"""Per event, :math:`\ln R` from the averages over two halves of the copies, without the :math:`1/K` bias of the log of an average (C30).
+
+    The rate is linear in the bilinears, so the rate of all the copies is
+    :math:`R = (R_a + R_b)/2`. For a noisy average :math:`\ln R` is biased by
+    :math:`-\mathrm{Var}/(2K R^2)`, and each half by twice that: the jackknife
+    :math:`2\ln R - (\ln R_a + \ln R_b)/2` removes the :math:`1/K` term.
+    """
+    r_a = rate_from_bilinears(tau, *halves[:3], p, tag)
+    r_b = rate_from_bilinears(tau, *halves[3:], p, tag)
+    return 2 * np.log((r_a + r_b) / 2) - (np.log(r_a) + np.log(r_b)) / 2
+
+
 def _tag_nll(
     p: MixingParameters,
     tag: int,
-    data: tuple[np.ndarray, np.ndarray, np.ndarray],
+    data: tuple[np.ndarray, ...],
     norm: Normalisation,
     couplings: np.ndarray | None = None,
 ) -> float:
@@ -122,7 +153,12 @@ def _tag_nll(
     # moment series no longer converges: return a large finite value instead, which
     # Migrad handles as a bad step
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
-        r_data = rate(*data, p, tag, relative_to_decay=True)
+        if len(data) == JACKKNIFE_INPUTS:
+            log_data = np.sum(_jackknife_log_rate(data[0], data[1:], p, tag))
+        elif len(data) == BILINEAR_INPUTS:
+            log_data = np.sum(np.log(rate_from_bilinears(*data, p, tag)))
+        else:
+            log_data = np.sum(np.log(rate(*data, p, tag, relative_to_decay=True)))
         if isinstance(norm, NormMoments):
             if norm.truncation(p) > TRUNCATION_TOLERANCE:
                 return NON_FINITE_PENALTY
@@ -134,7 +170,7 @@ def _tag_nll(
                 a, abar = norm.components[0] @ couplings, norm.components[1] @ couplings
             r_norm = rate(norm.tau, a, abar, p, tag, relative_to_decay=True)
             mean = np.average(r_norm, weights=norm.weight)
-        value = -(np.sum(np.log(r_data)) - len(data[0]) * np.log(mean))
+        value = -(log_data - len(data[0]) * np.log(mean))
     return float(value) if np.isfinite(value) else NON_FINITE_PENALTY
 
 
@@ -176,7 +212,7 @@ class MixingNLL:
         total = 0.0
         for tag, d in self.data.items():
             n = self.normalisation[tag]
-            total += _tag_nll(p, tag, (d.tau, d.amplitude, d.amplitude_bar), n)
+            total += _tag_nll(p, tag, d.rate_inputs, n)
         return float(total)
 
 

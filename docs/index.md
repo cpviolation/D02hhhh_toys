@@ -8,7 +8,8 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 [aman-examples](https://github.com/cpviolation/aman-examples) at tag `0.3.0`.
 
 !!! success "No open decisions"
-    The accept-reject ceiling of 3.5 was confirmed on 2026-12-03 as C24. See [Decisions](decisions.md).
+    The refinements of the resolution corrections (C30) were confirmed on 2026-12-11.
+    See [Decisions](decisions.md).
 
 ## Status
 
@@ -30,6 +31,8 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 | 12 | Phase-space (momentum) resolution | done ([#9](https://github.com/cpviolation/D02hhhh_toys/pull/9)) | [phase-space resolution](notes/ps_resolution.md) |
 | 13 | Accept-reject ceiling from the supremum of \|A\|²/r | done ([#10](https://github.com/cpviolation/D02hhhh_toys/pull/10)) | [ceiling](notes/ceiling.md) |
 | 14 | Both resolutions together (C25) | done ([#11](https://github.com/cpviolation/D02hhhh_toys/pull/11)) | [both resolutions](notes/combined_resolution.md) |
+| 15 | Correcting the resolution bias (C27) | running C30 refits ([#13](https://github.com/cpviolation/D02hhhh_toys/pull/13)) | [resolution correction](notes/resolution_correction.md) |
+| 16 | Secondary D⁰ from b-hadron decays (C28) | confirmed, after Phase 15 | |
 
 The full plan is in the [study plan](TOY_STUDY_PLAN.md).
 [Decisions](decisions.md) lists where the code departs from it.
@@ -95,6 +98,15 @@ The full plan is in the [study plan](TOY_STUDY_PLAN.md).
   resolution (σ_t = 0.05) and the momentum resolution (C23) together, ignored by the fit:
     - shift y_CP by −0.30σ (default) and −0.28σ (inflated), the sum of their separate
       shifts; −1.2σ with both doubled (4×); x_CP, Δx and Δy move by ≤ 0.1σ.
+
+- **Phase 15 results** ([resolution correction](notes/resolution_correction.md)):
+  correcting both resolutions in the fit (C27, K = 20 copies):
+    - removes 95% of the y_CP bias for the default truth: −0.28σ → −0.01σ (nominal),
+      −1.16σ → −0.05σ (doubled); x_CP, Δx and Δy stay within 0.03σ;
+    - leaves −0.05σ and −0.16σ for the inflated truth, from two second-order causes:
+      the finite number of copies (−0.11σ at ×2, ∝ 1/K) and the mixing-clock shift
+      σ_t² neglected by the time correction (−0.05σ at ×2, ∝ σ_t² y_CP);
+    - a ±20% error on the assumed resolutions moves y_CP by ∓0.10σ.
 
 ## Quick start
 

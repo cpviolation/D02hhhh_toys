@@ -1,0 +1,29 @@
+# Phase 15, check of K: the corrections of the resolution bias in the fit (C27), on the stored toys of
+# Phase 14 (same seed and generation settings: run with --toys-from
+# results/combined_resolution_default). B1 (time_correction): normalisation smeared like the
+# data, window on the measured decay time. B2 (momentum_correction): data bilinears
+# averaged over correction_copies new smearings of each reconstructed event,
+# normalisation with the true kinematics. correction_scale: assumed resolution / true one.
+name: resolution_correction_k80_default
+truth: {x_cp_mix: 0.004, y_cp_mix: 0.006, dx_mix: 0.0, dy_mix: 0.0}
+n_per_tag: 120000  # 83% fall inside [1, 10): about 1.0e5 per tag, as in Phases 10-12
+n_norm: 40000000
+n_toys: 20
+seed: 20261208
+acceptance: ../acceptance/base.yaml
+backend: numpy
+norm_method: peaked
+tau_min: 1.0
+tau_max: 10.0
+# |A|^2/r ceiling (C24): the supremum is 3.2585 for kstar_fraction 0.2 and these couplings
+kstar_fraction: 0.2
+sampler_maximum: 3.5
+# sigma_p/p = a (+) b p, sigma_theta = theta_a (+) theta_b / p, at scale 1 (C23)
+momentum_resolution_model: {a: 0.005, b_per_gev: 5.0e-5, theta_a_mrad: 0.1, theta_b_mrad_gev: 1.0}
+correction_copies: 80  # the K = 20 of resolution_correction_default, checked on 20 toys
+scenarios:
+  - {name: closure, mode: full}
+  - {name: momentum_nominal_corrected, mode: full, momentum_resolution: 1.0, momentum_correction: true}
+  - {name: both_nominal_corrected, mode: full, time_resolution: 0.05, momentum_resolution: 1.0, time_correction: true, momentum_correction: true}
+  # also sets the generation window [0.5, 10.5) of the stored toys
+  - {name: both_x2_corrected, mode: full, time_resolution: 0.10, momentum_resolution: 2.0, time_correction: true, momentum_correction: true}

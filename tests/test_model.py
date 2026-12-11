@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from conftest import K1680_KPI4, K1680BAR_KPI5, KST_KST_P, PHI_PIPI_S, PHI_RHO_S
-from d02hhhh_toys.model import cp_conjugate, from_sample, to_sample
+from d02hhhh_toys.model import AmplitudeModel, cp_conjugate, from_sample, to_sample
 
 K1400_PLUS = "D0{K(1)(1400)+{K*(892)0{K+,pi-},pi+},K-}"
 K1400_MINUS = "D0{K(1)(1400)bar-{K*(892)bar0{K-,pi+},pi-},K+}"
@@ -185,3 +185,23 @@ def test_full_model_cp_even_fraction(full):
     f_plus, error = full.cp_even_fraction(size=200_000, seed=5)
     assert error < 0.005
     assert 0.70 < f_plus < 0.76
+
+
+def test_staged_matches_full_chains(subset, events):
+    """The staged evaluation (C29) agrees with the chains written in the four-momenta."""
+    full_chains = AmplitudeModel(chains=subset.names, staged=False)
+    assert subset._staged is not None
+    assert full_chains._staged is None
+    staged = subset.component_amplitudes(events)
+    reference = full_chains.component_amplitudes(events)
+    scale = np.abs(reference).max(axis=0)
+    assert np.all(np.abs(staged - reference) < 1e-12 * scale)
+
+
+def test_staged_chunks(subset, events, monkeypatch):
+    """Evaluation in several chunks gives the same amplitudes as in one."""
+    import d02hhhh_toys.model as model_module
+
+    whole = subset.component_amplitudes(events)
+    monkeypatch.setattr(model_module, "STAGED_CHUNK", 300)
+    np.testing.assert_array_equal(subset.component_amplitudes(events), whole)
