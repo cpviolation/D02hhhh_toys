@@ -612,6 +612,15 @@ def test_report_tables(tmp_path):
     assert "| factorised | a |" in text
     assert "ip+5%" not in text
     assert "10⁻³" in report([str(tmp_path / "a")], absolute=True)
+    # a scenario missing from the first study keeps its name in the later ones
+    summary = json.loads((tmp_path / "a" / "summary.json").read_text())
+    summary["shifts"] = {"only_b": summary["shifts"]["factorised"]}
+    (tmp_path / "b").mkdir()
+    (tmp_path / "b" / "summary.json").write_text(json.dumps(summary))
+    summary["shifts"] = {}
+    (tmp_path / "c").mkdir()
+    (tmp_path / "c" / "summary.json").write_text(json.dumps(summary))
+    assert "| only_b | b |" in report([str(tmp_path / d) for d in "cb"])
 
 
 # --- corrections of the resolutions (C27)

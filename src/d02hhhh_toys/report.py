@@ -72,14 +72,16 @@ def report(
     )
     rows = []
     for scenario in names:
-        for k, (study, s) in enumerate(studies.items()):
+        first = True
+        for study, s in studies.items():
             shift = s["shifts"].get(scenario)
             if shift is None:
                 continue
             note = "" if shift["valid"] == s["n_toys"] else f" ({shift['valid']} valid)"
             rows.append(
-                [scenario if k == 0 else "", study + note]
+                [scenario if first else "", study + note]
                 + [_number(shift[p], absolute) for p in PARAMETERS]
             )
+            first = False
     lines += _table(["Scenario", "Study", *HEADER], rows)
     return "\n".join(lines) + "\n"
