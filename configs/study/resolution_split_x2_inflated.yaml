@@ -1,0 +1,27 @@
+# Phase 15 diagnostic: which correction leaves the y_CP residual of both_x2_corrected in
+# the inflated truth (-0.16 sigma)? Time and momentum x2 separately, on the stored toys
+# of results/combined_resolution_inflated (--toys-from).
+name: resolution_split_x2_inflated
+truth: {x_cp_mix: 0.03, y_cp_mix: 0.025, dx_mix: 0.005, dy_mix: -0.003}
+n_per_tag: 120000  # 83% fall inside [1, 10): about 1.0e5 per tag, as in Phases 10-12
+n_norm: 40000000
+n_toys: 100
+seed: 20261209
+acceptance: ../acceptance/base.yaml
+backend: numpy
+norm_method: peaked
+tau_min: 1.0
+tau_max: 10.0
+# |A|^2/r ceiling (C24): the supremum is 3.2585 for kstar_fraction 0.2 and these couplings
+kstar_fraction: 0.2
+sampler_maximum: 3.5
+# sigma_p/p = a (+) b p, sigma_theta = theta_a (+) theta_b / p, at scale 1 (C23)
+momentum_resolution_model: {a: 0.005, b_per_gev: 5.0e-5, theta_a_mrad: 0.1, theta_b_mrad_gev: 1.0}
+correction_copies: 20  # K (C27); checked with K = 80 in resolution_correction_k80_default
+scenarios:
+  - {name: closure, mode: full}
+  - {name: time_0.10, mode: full, time_resolution: 0.10}
+  - {name: momentum_x2, mode: full, momentum_resolution: 2.0}
+  - {name: time_0.10_corrected, mode: full, time_resolution: 0.10, time_correction: true}
+  - {name: momentum_x2_corrected, mode: full, momentum_resolution: 2.0, momentum_correction: true}
+  - {name: both_x2_corrected, mode: full, time_resolution: 0.10, momentum_resolution: 2.0, time_correction: true, momentum_correction: true}

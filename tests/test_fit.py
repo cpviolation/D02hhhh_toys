@@ -5,7 +5,13 @@ import pytest
 
 from conftest import BACKEND, K1680BAR_KPI5, PHI_PIPI_S
 from d02hhhh_toys.acceptance import HLT1, AcceptanceConfig, BoxLine, LHCbAcceptance
-from d02hhhh_toys.fit import CouplingMixingNLL, MixingNLL, RateSample, fit
+from d02hhhh_toys.fit import (
+    CouplingMixingNLL,
+    MixingNLL,
+    RateSample,
+    _jackknife_log_rate,
+    fit,
+)
 from d02hhhh_toys.generate import AmplitudeSampler, MixingGenerator
 from d02hhhh_toys.model import from_sample
 from d02hhhh_toys.normalisation import normalisation_sample
@@ -219,3 +225,23 @@ def test_nll_is_finite_far_from_the_minimum(subset_model, generator):
     with np.errstate(all="raise"):
         value = nll([1e5, -1e5, 1e5, 1e5])  # |w| tau/2 >> 700 at large tau
     assert np.isfinite(value)
+
+
+def test_jackknife_log_rate():
+    """Equal halves give ln R; for noisy averages the jackknife removes the 1/K bias of the log (C30)."""
+    p = MixingParameters()  # no mixing: the D0 rate is |A_f|^2
+    rng = np.random.default_rng(3)
+    n, k = 200_000, 10
+    tau = np.full(n, 2.0)
+    one, zero = np.ones(n), np.zeros(n, dtype=complex)
+    np.testing.assert_allclose(
+        _jackknife_log_rate(tau, (one, one, zero) * 2, p, D0), 0, atol=1e-14
+    )
+    # copies with mean 1 and relative variance 0.5: ln of the average of K is biased
+    # by about -0.5 / (2K)
+    copies = rng.gamma(2.0, 0.5, size=(2, k // 2, n)).mean(axis=1)
+    halves = (copies[0], one, zero, copies[1], one, zero)
+    plain = np.log(copies.mean(axis=0)).mean()
+    jackknife = _jackknife_log_rate(tau, halves, p, D0).mean()
+    assert plain < -0.02  # -0.025
+    assert abs(jackknife) < 0.004
