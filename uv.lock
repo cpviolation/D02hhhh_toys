@@ -11,8 +11,8 @@ exclude-newer = "2026-11-10T00:00:00Z"
 
 [[package]]
 name = "aman-examples"
-version = "0.1.0"
-source = { git = "https://github.com/cpviolation/aman-examples?rev=0.1.0#9c4061371b96e50348b5a2057c362129e3e03d76" }
+version = "0.3.0"
+source = { git = "https://github.com/cpviolation/aman-examples?rev=0.3.0#3f006888d1720ef7a50e1c8ad72db019a408c23a" }
 dependencies = [
     { name = "ampform" },
     { name = "iminuit" },
@@ -334,7 +334,7 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aman-examples", git = "https://github.com/cpviolation/aman-examples?rev=0.1.0" },
+    { name = "aman-examples", git = "https://github.com/cpviolation/aman-examples?rev=0.3.0" },
     { name = "aman-examples", extras = ["cuda"], marker = "extra == 'cuda'" },
     { name = "iminuit" },
     { name = "matplotlib", marker = "extra == 'plot'" },

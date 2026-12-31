@@ -7,7 +7,7 @@ on each phase go in `docs/notes/`.
 ## Ground rules
 
 1. **Reuse, don't rewrite.** The amplitude model and plain phase-space generation come
-   from `aman-examples` (pinned to tag `0.1.0`). New code wraps or extends it.
+   from `aman-examples` (pinned to tag `0.3.0`, C26). New code wraps or extends it.
 2. **Conventions are pinned by tests**, never assumed: daughter ordering
    `(K+, K−, π+, π−)`, CP conjugation (charge swap **and** p⃗ → −p⃗), mixing signs.
 3. **Ask before choosing physics** (cuts, acceptance numbers, scenarios). Propose,

@@ -5,7 +5,7 @@ biases the mixing parameters x_CP, y_CP, Δx and Δy. These are measured in a
 time-dependent amplitude fit of D0 → K⁺K⁻π⁺π⁻.
 
 The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
-[aman-examples](https://github.com/cpviolation/aman-examples) at tag `0.1.0`.
+[aman-examples](https://github.com/cpviolation/aman-examples) at tag `0.3.0`.
 
 !!! success "No open decisions"
     The accept-reject ceiling of 3.5 was confirmed on 2026-12-03 as C24. See [Decisions](decisions.md).
