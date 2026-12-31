@@ -200,4 +200,39 @@ toys of Phase 14 (100 each), with the corrected scenarios of C27 and
 
 ### Results
 
-Running.
+Shifts from the closure fit, in σ_stat, 100 toys, K = 20. All fits are valid. The closure
+fits are identical to those of C27, so the last column is a paired difference, with a much
+smaller error than the shifts themselves.
+
+| Scenario | Truth | x_CP | y_CP | Δx | Δy | y_CP: C30 − C27 (paired) |
+|---|---|---|---|---|---|---|
+| `time_0.05_corrected` | default | +0.01 ± 0.01 | +0.01 ± 0.01 | +0.01 ± 0.01 | +0.01 ± 0.01 | +0.004 |
+| | inflated | +0.02 ± 0.01 | +0.00 ± 0.01 | −0.01 ± 0.01 | −0.01 ± 0.01 | +0.017 |
+| `time_0.10_corrected` | default | +0.02 ± 0.01 | +0.02 ± 0.01 | +0.02 ± 0.01 | −0.00 ± 0.01 | |
+| | inflated | +0.03 ± 0.01 | +0.02 ± 0.01 | −0.01 ± 0.01 | −0.01 ± 0.01 | +0.067 |
+| `momentum_nominal_corrected` | default | +0.00 ± 0.02 | +0.00 ± 0.01 | +0.01 ± 0.01 | +0.01 ± 0.01 | +0.017 ± 0.001 |
+| | inflated | −0.01 ± 0.02 | −0.02 ± 0.02 | −0.01 ± 0.02 | +0.00 ± 0.01 | +0.015 ± 0.001 |
+| `momentum_x2_corrected` | default | −0.02 ± 0.03 | +0.01 ± 0.02 | +0.01 ± 0.03 | +0.02 ± 0.02 | |
+| | inflated | −0.01 ± 0.03 | −0.05 ± 0.02 | +0.01 ± 0.03 | +0.00 ± 0.02 | +0.055 ± 0.001 |
+| `both_nominal_corrected` | default | +0.01 ± 0.02 | **+0.01 ± 0.01** | +0.02 ± 0.02 | +0.02 ± 0.01 | +0.021 ± 0.001 |
+| | inflated | +0.00 ± 0.02 | **−0.02 ± 0.02** | −0.02 ± 0.02 | −0.01 ± 0.02 | +0.032 ± 0.001 |
+| `both_x2_corrected` | default | −0.01 ± 0.03 | **+0.03 ± 0.03** | +0.02 ± 0.03 | +0.02 ± 0.02 | +0.075 ± 0.001 |
+| | inflated | +0.02 ± 0.03 | **−0.04 ± 0.03** | +0.00 ± 0.03 | −0.01 ± 0.02 | +0.122 ± 0.002 |
+
+(Paired errors below 0.0005 are not shown. The C27 values of the `inflated` ×2 scenarios
+with one resolution are those of `resolution_split_x2_inflated`; there are none for the
+default truth.)
+
+- **The C27 criterion is now met for both truths:** y_CP moves by at most 0.02σ at the
+  nominal resolutions (limit 0.05σ) and 0.04σ at ×2 (limit 0.1σ). x_CP, Δx and Δy stay
+  within 0.03σ in every scenario.
+- **The clock shift** moves y_CP by +0.017σ at σ_t = 0.05 and +0.067σ at σ_t = 0.10 for the
+  inflated truth: 4 times larger, as σ_t². The time residual goes from −0.05σ to
+  +0.02 ± 0.01σ.
+- **The clock shift also acts on x_CP:** +0.071σ at σ_t = 0.10, which turns the −0.04 ± 0.01σ
+  of C27 into +0.03 ± 0.01σ. The C27 shift is thus compatible in size with the neglected
+  clock shift, but the small excess of opposite sign (2.3 standard errors) is not explained.
+- **The jackknife** recovers +0.055σ at ×2 (inflated) and leaves −0.05 ± 0.02σ. On the 20 toys
+  with K = 80 it agrees with K = 80 (−0.009 ± 0.011σ), but the 1/K extrapolation expected
+  another +0.02σ. It therefore removes most of the finite-K bias, at K = 20 cost; a small
+  higher-order remainder at ×2 cannot be excluded.

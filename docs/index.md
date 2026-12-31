@@ -31,8 +31,8 @@ The amplitude model is the AmpGen model of JHEP 02 (2019) 126, taken from
 | 12 | Phase-space (momentum) resolution | done ([#9](https://github.com/cpviolation/D02hhhh_toys/pull/9)) | [phase-space resolution](notes/ps_resolution.md) |
 | 13 | Accept-reject ceiling from the supremum of \|A\|²/r | done ([#10](https://github.com/cpviolation/D02hhhh_toys/pull/10)) | [ceiling](notes/ceiling.md) |
 | 14 | Both resolutions together (C25) | done ([#11](https://github.com/cpviolation/D02hhhh_toys/pull/11)) | [both resolutions](notes/combined_resolution.md) |
-| 15 | Correcting the resolution bias (C27) | running C30 refits ([#13](https://github.com/cpviolation/D02hhhh_toys/pull/13)) | [resolution correction](notes/resolution_correction.md) |
-| 16 | Secondary D⁰ from b-hadron decays (C28) | confirmed, after Phase 15 | |
+| 15 | Correcting the resolution bias (C27) | done ([#13](https://github.com/cpviolation/D02hhhh_toys/pull/13)) | [resolution correction](notes/resolution_correction.md) |
+| 16 | Secondary D⁰ from b-hadron decays (C28) | in progress | |
 
 The full plan is in the [study plan](TOY_STUDY_PLAN.md).
 [Decisions](decisions.md) lists where the code departs from it.
@@ -106,7 +106,10 @@ The full plan is in the [study plan](TOY_STUDY_PLAN.md).
     - leaves −0.05σ and −0.16σ for the inflated truth, from two second-order causes:
       the finite number of copies (−0.11σ at ×2, ∝ 1/K) and the mixing-clock shift
       σ_t² neglected by the time correction (−0.05σ at ×2, ∝ σ_t² y_CP);
-    - a ±20% error on the assumed resolutions moves y_CP by ∓0.10σ.
+    - a ±20% error on the assumed resolutions moves y_CP by ∓0.10σ;
+    - with both causes corrected (C30: jackknife over the copies, clock shift), y_CP moves
+      by at most 0.02σ (nominal) and 0.04σ (doubled) for both truths, within the C27
+      criterion.
 
 ## Quick start
 
