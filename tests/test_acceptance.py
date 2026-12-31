@@ -14,6 +14,7 @@ from d02hhhh_toys.acceptance import (
     ChargeAsymmetry,
     LHCbAcceptance,
     OneTrackLine,
+    SecondaryProduction,
     TwoTrackLine,
     boost,
     make_line,
@@ -384,3 +385,45 @@ def test_kaon_detection_asymmetry(events):
         lab.reconstructed[:, 3][plateau[:, 3]].mean()
     )
     assert abs(pions) < 0.006
+
+
+# --- secondary D0 (C28)
+
+
+def test_details_keep_the_decisions(events):
+    """``details`` returns the same decisions; for prompt D0 the measured time is the true one."""
+    acceptance = LHCbAcceptance(AcceptanceConfig.from_yaml(CONFIGS / "base.yaml"))
+    tau = np.random.default_rng(4).exponential(size=len(events)) + 0.5
+    plain = acceptance.accept(events, tau, np.random.default_rng(5))
+    details = acceptance.accept(events, tau, np.random.default_rng(5), details=True)
+    np.testing.assert_array_equal(details.passed, plain)
+    np.testing.assert_array_equal(details.tau_measured, tau[plain])
+    assert details.d0_ipchi2 is None
+
+
+def test_d0_ipchi2_cut_on_prompt(events):
+    """A prompt D0 points to the PV: its IPχ² is the square of a standard normal."""
+    config = AcceptanceConfig.from_yaml(CONFIGS / "base.yaml")
+    cut = LHCbAcceptance(config.with_overrides({"offline.d0_ipchi2_max": 9.0}))
+    tau = np.full(len(events), 2.0)
+    lab = cut.lab_event(events, tau, np.random.default_rng(6))
+    assert abs(np.mean(lab.d0_ipchi2) - 1) < 0.05
+    assert abs(np.mean(lab.d0_ipchi2 < 9) - 0.9973) < 0.002
+
+
+def test_secondary_production(events):
+    """Secondaries: displaced decay vertex, older measured time, large D0 IPχ²."""
+    config = AcceptanceConfig.from_yaml(CONFIGS / "base.yaml")
+    secondary = LHCbAcceptance(config, SecondaryProduction())
+    tau = np.full(len(events), 1.0)
+    lab = secondary.lab_event(events, tau, np.random.default_rng(7))
+    delta = lab.tau_measured - tau
+    assert np.mean(delta) > 1  # the b flight, before any IP cut
+    assert np.mean(delta < 0) < 0.1  # rarely behind the PV along the D0 direction
+    assert np.median(lab.d0_ipchi2) > 9
+    # the D0 momentum is that of a b -> D0 X decay: daughters still add up to the D0
+    np.testing.assert_allclose(
+        lab.momenta.sum(axis=1), lab.d_momentum, rtol=1e-9, atol=1e-9
+    )
+    with pytest.raises(ValueError, match="m_x_min"):
+        SecondaryProduction(m_x_min=2.0, m_x_max=1.0)

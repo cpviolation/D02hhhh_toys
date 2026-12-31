@@ -1,0 +1,28 @@
+# Phase 16, step 1: secondary D0 from b-hadron decays (C28), ignored by the fit.
+# Each toy has 1e5 prompt decays per tag in [1, 10) and round(1e5 * 0.03/0.97) = 3093
+# secondaries per tag (3% of the selected events), with the IPchi2(D0) < 9 cut of
+# d0_ipchi2.yaml on all events. The closure fits the prompt decays alone. Run with
+# --store-toys: the modelled scenarios (step 2) refit these toys.
+name: secondary_inflated
+truth: {x_cp_mix: 0.03, y_cp_mix: 0.025, dx_mix: 0.005, dy_mix: -0.003}
+n_per_tag: 100000
+n_norm: 40000000
+n_toys: 100
+seed: 20261212
+acceptance: ../acceptance/d0_ipchi2.yaml
+backend: numpy
+norm_method: peaked
+tau_min: 1.0
+tau_max: 10.0
+# |A|^2/r ceiling (C24): the supremum is 3.2585 for kstar_fraction 0.2 and these couplings
+kstar_fraction: 0.2
+sampler_maximum: 3.5
+# b hadron: production p0 x m_B/m_D, m = 5.2797 GeV, ctau = 456 um; b -> D0 X with
+# m_X uniform in [0.5, 3.0] GeV (SecondaryProduction defaults, C28)
+secondary: {}
+secondary_fraction: 0.03
+scenarios:
+  - {name: closure, mode: full}
+  - {name: secondary_ignored, mode: full, secondaries: true}
+  # IPchi2(D0) < 4 on the data and the normalisation
+  - {name: secondary_ignored_ipchi2_4, mode: full, secondaries: true, d0_ipchi2_max: 4.0}

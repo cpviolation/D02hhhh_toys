@@ -1,0 +1,5 @@
+# base.yaml plus the IPchi2(D0) < 9 cut against secondary D0 from b-hadron decays (C28).
+# The D0 IP resolution is that of the tracks (ip_resolution) at the pT of the D0.
+base: base.yaml
+offline:
+  d0_ipchi2_max: 9.0

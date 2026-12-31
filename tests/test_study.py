@@ -526,8 +526,8 @@ def test_combined_resolution_configs(truth):
     assert config.kstar_fraction == 0.2
     np.testing.assert_allclose(config.generation_window(), (0.5, 10.5))
     both = {s.name: s.data_key for s in config.scenarios}
-    assert both["both_nominal"] == (0.05, 1.0, True, 0.0)
-    assert both["both_x2"] == (0.10, 2.0, True, 0.0)
+    assert both["both_nominal"] == (0.05, 1.0, True, 0.0, False, 0.0)
+    assert both["both_x2"] == (0.10, 2.0, True, 0.0, False, 0.0)
     assert len(set(both.values())) == len(both)
 
 
@@ -646,14 +646,14 @@ def test_correction_scenarios():
         momentum_correction=True,
         correction_scale=0.8,
     )
-    assert both.data_key == (0.05, 1.0, True, 0.8)
+    assert both.data_key == (0.05, 1.0, True, 0.8, False, 0.0)
     np.testing.assert_allclose(both.assumed_time_resolution, 0.04)
     # B2 normalises with the true kinematics, B1 smears the decay times
     spec = json.loads(norm_key(both).removeprefix(SMEARED))
     assert spec == {"overrides": {}, "time_resolution": both.assumed_time_resolution}
     momentum = Scenario("m", momentum_resolution=1.0, momentum_correction=True)
     assert norm_key(momentum) == acceptance_key({})
-    assert momentum.data_key == (0.0, 1.0, True, 1.0)
+    assert momentum.data_key == (0.0, 1.0, True, 1.0, False, 0.0)
 
 
 def test_time_smeared_normalisation(subset_model):
@@ -843,3 +843,87 @@ def test_run_study_with_corrections(tmp_path):
         assert c30["results"][name]["valid"]
         assert c30["results"][name]["n_data"] == n_data[name]
         assert c30["results"][name]["values"] != results[name]["values"]
+
+
+# --- secondary D0 (C28)
+
+SECONDARY_SCENARIOS = [
+    {"name": CLOSURE, "mode": "full"},
+    {"name": "secondary_ignored", "mode": "full", "secondaries": True},
+    {
+        "name": "secondary_ignored_ipchi2_4",
+        "mode": "full",
+        "secondaries": True,
+        "d0_ipchi2_max": 4.0,
+    },
+]
+
+
+def secondary_config(**changes):
+    values = {
+        "acceptance": str(CONFIGS / "acceptance" / "d0_ipchi2.yaml"),
+        "tau_min": 1.0,
+        "tau_max": 10.0,
+        "n_toys": 1,
+        "norm_check_parts": 0,
+        "secondary": {},
+        "secondary_fraction": 0.1,
+        "scenarios": SECONDARY_SCENARIOS,
+    }
+    return make_config(**{**values, **changes})
+
+
+def test_secondary_config():
+    with pytest.raises(ValueError, match="'secondary' block"):
+        make_config(scenarios=SECONDARY_SCENARIOS)
+    with pytest.raises(ValueError, match="secondary_fraction"):
+        secondary_config(secondary_fraction=1.5)
+    with pytest.raises(ValueError, match="resolutions"):
+        secondary_config(
+            scenarios=[
+                *SECONDARY_SCENARIOS,
+                {"name": "t", "mode": "full", "time_resolution": 0.05},
+            ]
+        )
+    config = secondary_config()
+    assert config.n_secondary_per_tag == round(500 * 0.1 / 0.9)
+    tight = Scenario("t", secondaries=True, d0_ipchi2_max=4.0)
+    assert norm_key(tight) == acceptance_key({"offline.d0_ipchi2_max": 4.0})
+    assert generation_key(config)["secondary_fraction"] == 0.1
+
+
+def test_run_study_with_secondaries(tmp_path):
+    """Secondaries are added to the data of their scenarios; the closure is prompt only."""
+    config = secondary_config()
+    run_study(config, tmp_path, store_toys=True, log=lambda m: None)
+    toy = np.load(tmp_path / "toys" / "toy_00000.npz")
+    n_sec = config.n_secondary_per_tag
+    for tag in ("d0", "d0bar"):
+        assert len(toy[f"{tag}_sec_tau"]) == n_sec
+        assert np.all(toy[f"{tag}_sec_d0_ipchi2"] < 9)
+        assert np.all(toy[f"{tag}_d0_ipchi2"] < 9)
+        assert toy[f"{tag}_sec_tau"].min() >= 1.0
+        assert np.mean(toy[f"{tag}_sec_tau"] - toy[f"{tag}_sec_tau_true"]) > 0.1
+        # prompt: measured and true decay times agree
+        np.testing.assert_array_equal(toy[f"{tag}_tau_true"], toy[f"{tag}_tau"])
+    (record,) = read_records(tmp_path)
+    results = record["results"]
+    assert all(r["valid"] for r in results.values())
+    n_closure = results[CLOSURE]["n_data"]
+    assert results["secondary_ignored"]["n_data"] == [n + n_sec for n in n_closure]
+    tight = results["secondary_ignored_ipchi2_4"]["n_data"]
+    loose = results["secondary_ignored"]["n_data"]
+    assert all(t < n for t, n in zip(tight, loose, strict=True))
+    # the tighter cut has its own normalisation
+    norm = {
+        name: load_moments(tmp_path / "norm" / f"{name}.npz")
+        for name in (CLOSURE, "secondary_ignored", "secondary_ignored_ipchi2_4")
+    }
+    np.testing.assert_array_equal(norm["secondary_ignored"].aa, norm[CLOSURE].aa)
+    assert norm["secondary_ignored_ipchi2_4"].count == norm[CLOSURE].count
+    assert not np.array_equal(norm["secondary_ignored_ipchi2_4"].aa, norm[CLOSURE].aa)
+    # refit of the stored toys
+    run_study(config, tmp_path / "again", toys_from=tmp_path, log=lambda m: None)
+    (again,) = read_records(tmp_path / "again")
+    for name, r in results.items():
+        assert again["results"][name]["values"] == r["values"]

@@ -169,3 +169,32 @@ def test_fixed_maximum(sampler, subset_model):
     assert fixed.maximum == 2 * sampler.estimated_maximum
     with pytest.raises(ValueError, match="below the estimated"):
         AmplitudeSampler(subset_model, estimate_size=20_000, maximum=1e-6)
+
+
+def test_measured_window_for_secondaries(sampler):
+    """With a measured-time window, toys carry the measured and the true decay times (C28)."""
+    from pathlib import Path
+
+    from d02hhhh_toys.acceptance import (
+        AcceptanceConfig,
+        LHCbAcceptance,
+        SecondaryProduction,
+    )
+
+    path = Path(__file__).parents[1] / "configs" / "acceptance" / "base.yaml"
+    config = AcceptanceConfig.from_yaml(path).with_overrides(
+        {"offline.d0_ipchi2_max": 9.0}
+    )
+    acceptance = LHCbAcceptance(config, SecondaryProduction())
+    generator = MixingGenerator(
+        sampler, INFLATED, tau_min=0.0, tau_max=10.5, measured_window=(1.0, 10.0)
+    )
+    toy = generator.generate(D0, 300, seed=8, acceptance=acceptance)
+    assert len(toy) == len(toy.tau_true) == len(toy.d0_ipchi2) == 300
+    assert toy.tau.min() >= 1.0
+    assert toy.tau.max() < 10.0
+    assert np.all(toy.d0_ipchi2 < 9.0)
+    assert np.mean(toy.tau - toy.tau_true) > 0.2
+    # without a window: the true decay times, no extra fields
+    plain = MixingGenerator(sampler, INFLATED).generate(D0, 100, seed=8)
+    assert plain.tau_true is None
