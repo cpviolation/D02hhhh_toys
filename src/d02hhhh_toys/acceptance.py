@@ -92,6 +92,8 @@ import yaml
 
 D0_MASS = 1.86484  # GeV, as in the AmpGen particle table of the model
 D0_CTAU_UM = 122.9  # µm, PDG
+B_MASS = 5.2797  # GeV, B0 (toy value for all b hadrons, C28)
+B_CTAU_UM = 456.0  # µm, 1.52 ps (toy value for all b hadrons, C28)
 
 
 @dataclass
@@ -152,10 +154,35 @@ class ChargeAsymmetry:
 class Offline:
     n_tracks: int = 0  # daughters required with IPchi2 > ipchi2_min (0: no cut, 4: all)
     ipchi2_min: float = 4.0
+    d0_ipchi2_max: float | None = (
+        None  # IPchi2 of the D0 below this (C28; None: no cut)
+    )
 
     def __post_init__(self) -> None:
         if not 0 <= self.n_tracks <= 4:
             msg = f"offline.n_tracks must be between 0 and 4, got {self.n_tracks}"
+            raise ValueError(msg)
+
+
+@dataclass
+class SecondaryProduction:
+    """Production of secondary :math:`D^0` from b-hadron decays (C28; toy values).
+
+    The b hadron has the :class:`Production` spectrum with :math:`p_0` multiplied by
+    ``pt_scale_factor`` (None: :math:`m_B/m_D`), mass ``b_mass`` and decay length
+    ``b_ctau_um``. It decays as :math:`b \to D^0 X`, a two-body decay with :math:`m_X`
+    uniform in ``[m_x_min, m_x_max]``, isotropic in its rest frame.
+    """
+
+    b_mass: float = B_MASS
+    b_ctau_um: float = B_CTAU_UM
+    pt_scale_factor: float | None = None
+    m_x_min: float = 0.5  # GeV
+    m_x_max: float = 3.0  # GeV
+
+    def __post_init__(self) -> None:
+        if not 0 <= self.m_x_min <= self.m_x_max:
+            msg = f"Need 0 <= m_x_min <= m_x_max, got {self.m_x_min}, {self.m_x_max}"
             raise ValueError(msg)
 
 
@@ -495,6 +522,8 @@ class LabEvent:
     ip_sigma: np.ndarray  # µm
     ipchi2: np.ndarray
     reconstructed: np.ndarray  # bool: in acceptance and found by the tracking
+    tau_measured: np.ndarray | None = None  # (N,): decay time measured from the PV
+    d0_ipchi2: np.ndarray | None = None  # (N,): IPchi2 of the D0 (if computed)
     index: np.ndarray | None = None  # (N,): rows in the original batch (None: all)
     batch_size: int | None = None  # size of the original batch
 
@@ -509,7 +538,9 @@ class LabEvent:
     def select(self, mask: np.ndarray) -> LabEvent:
         """The rows ``mask``, remembering their place in the original batch."""
         values = {
-            f.name: getattr(self, f.name)[mask]
+            f.name: None
+            if getattr(self, f.name) is None
+            else getattr(self, f.name)[mask]
             for f in dataclasses.fields(self)
             if f.name not in {"index", "batch_size"}
         }
@@ -524,11 +555,75 @@ class LabEvent:
         return draw(size=(self.batch_size, *shape))[self.index]
 
 
-class LHCbAcceptance:
-    """The emulator of the module docstring."""
+@dataclass
+class Accepted:
+    """What :meth:`LHCbAcceptance.accept` returns with ``details``: the decision, and for the events that pass, their lab four-momenta, decay time measured from the PV and D0 IPχ² (None if not computed)."""
 
-    def __init__(self, config: AcceptanceConfig | None = None) -> None:
+    passed: np.ndarray
+    lab: np.ndarray
+    tau_measured: np.ndarray
+    d0_ipchi2: np.ndarray | None
+
+
+class LHCbAcceptance:
+    """The emulator of the module docstring.
+
+    With ``secondary``, the :math:`D^0` comes from a b-hadron decay
+    (:class:`SecondaryProduction`, C28): the b hadron is produced at the primary vertex
+    and flies before it decays, so the :math:`D^0` decay vertex is displaced by the b
+    flight, the :math:`D^0` has an impact parameter, and its decay time measured from
+    the primary vertex along its momentum (``tau_measured``) is not its own.
+    """
+
+    def __init__(
+        self,
+        config: AcceptanceConfig | None = None,
+        secondary: SecondaryProduction | None = None,
+    ) -> None:
         self.config = config or AcceptanceConfig()
+        self.secondary = secondary
+
+    def _secondary_production(
+        self, size: int, rng: np.random.Generator
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Lab three-momentum of the D0 and the b decay vertex (µm), for secondaries."""
+        cfg, sec = self.config, self.secondary
+        factor = (
+            sec.b_mass / cfg.d0_mass
+            if sec.pt_scale_factor is None
+            else sec.pt_scale_factor
+        )
+        production = dataclasses.replace(
+            cfg.production, pt_scale=cfg.production.pt_scale * factor
+        )
+        pt_b = sample_pt(production, size, rng)
+        eta_b = rng.uniform(production.eta_min, production.eta_max, size)
+        phi_b = rng.uniform(0, 2 * np.pi, size)
+        p3_b = np.column_stack(
+            [pt_b * np.cos(phi_b), pt_b * np.sin(phi_b), pt_b * np.sinh(eta_b)]
+        )
+        e_b = np.sqrt(np.sum(p3_b**2, axis=1) + sec.b_mass**2)
+        # b -> D0 X, isotropic in the b rest frame
+        m_x = rng.uniform(sec.m_x_min, sec.m_x_max, size)
+        m_b, m_d = sec.b_mass, cfg.d0_mass
+        q = np.sqrt((m_b**2 - (m_d + m_x) ** 2) * (m_b**2 - (m_d - m_x) ** 2)) / (
+            2 * m_b
+        )
+        cos_t = rng.uniform(-1, 1, size)
+        phi = rng.uniform(0, 2 * np.pi, size)
+        sin_t = np.sqrt(1 - cos_t**2)
+        d_rest = np.column_stack(
+            [
+                q * sin_t * np.cos(phi),
+                q * sin_t * np.sin(phi),
+                q * cos_t,
+                np.sqrt(q**2 + m_d**2),
+            ]
+        )
+        d_lab = boost(d_rest, p3_b / e_b[:, None])
+        t_b = rng.exponential(size=size)
+        origin = p3_b / sec.b_mass * sec.b_ctau_um * t_b[:, None]
+        return d_lab[:, :3], origin
 
     def lab_event(
         self, events: np.ndarray, tau: np.ndarray, rng: np.random.Generator
@@ -541,16 +636,22 @@ class LHCbAcceptance:
         rest = events.copy()
         rest[..., :3] = np.einsum("nij,nkj->nki", rotation, events[..., :3])
         # production
-        pt_d = sample_pt(cfg.production, size, rng)
-        eta_d = rng.uniform(cfg.production.eta_min, cfg.production.eta_max, size)
-        phi_d = rng.uniform(0, 2 * np.pi, size)
-        p3_d = np.column_stack(
-            [pt_d * np.cos(phi_d), pt_d * np.sin(phi_d), pt_d * np.sinh(eta_d)]
-        )
+        if self.secondary is None:
+            pt_d = sample_pt(cfg.production, size, rng)
+            eta_d = rng.uniform(cfg.production.eta_min, cfg.production.eta_max, size)
+            phi_d = rng.uniform(0, 2 * np.pi, size)
+            p3_d = np.column_stack(
+                [pt_d * np.cos(phi_d), pt_d * np.sin(phi_d), pt_d * np.sinh(eta_d)]
+            )
+            origin = None
+        else:
+            p3_d, origin = self._secondary_production(size, rng)
         e_d = np.sqrt(np.sum(p3_d**2, axis=1) + cfg.d0_mass**2)
         lab = boost(rest, p3_d / e_d[:, None])
-        # flight and impact parameters
+        # flight (decay vertex from the primary vertex) and impact parameters
         flight = p3_d / cfg.d0_mass * cfg.ctau_um * np.asarray(tau)[:, None]
+        if origin is not None:
+            flight = flight + origin
         p3 = lab[..., :3]
         p = np.linalg.norm(p3, axis=-1)
         pt = np.hypot(p3[..., 0], p3[..., 1])
@@ -575,6 +676,25 @@ class LHCbAcceptance:
         )
         efficiency = np.clip(efficiency * cfg.charge_asymmetry.factors(p), 0, 1)
         found = rng.uniform(size=p.shape) < efficiency
+        # the D0: decay time measured from the PV, IP (last, so that studies without
+        # these keep their random numbers)
+        tau_measured = np.asarray(tau, dtype=float)
+        d0_ipchi2 = None
+        if origin is not None:
+            p_d = np.linalg.norm(p3_d, axis=1)
+            along = np.sum(flight * p3_d, axis=1) / p_d
+            tau_measured = along * cfg.d0_mass / (p_d * cfg.ctau_um)
+        if origin is not None or cfg.offline.d0_ipchi2_max is not None:
+            pt_d = np.hypot(p3_d[:, 0], p3_d[:, 1])
+            d_direction = p3_d / np.linalg.norm(p3_d, axis=1)[:, None]
+            d0_ip = (
+                np.zeros(size)
+                if origin is None
+                else np.linalg.norm(np.cross(origin, d_direction), axis=1)
+            )
+            d0_sigma = res.scale * (res.a_um + res.b_um_gev / pt_d)
+            d0_measured = np.abs(d0_ip + d0_sigma * rng.normal(size=size))
+            d0_ipchi2 = (d0_measured / d0_sigma) ** 2
         return LabEvent(
             momenta=lab,
             d_momentum=np.column_stack([p3_d, e_d]),
@@ -586,6 +706,8 @@ class LHCbAcceptance:
             ip_sigma=ip_sigma,
             ipchi2=ipchi2,
             reconstructed=in_acceptance & found,
+            tau_measured=tau_measured,
+            d0_ipchi2=d0_ipchi2,
         )
 
     def hlt1_lines(self, lab: LabEvent, rng: np.random.Generator) -> np.ndarray:
@@ -609,7 +731,10 @@ class LHCbAcceptance:
     def offline(self, lab: LabEvent) -> np.ndarray:
         cut = self.config.offline
         passed = (lab.reconstructed & (lab.ipchi2 > cut.ipchi2_min)).sum(axis=1)
-        return lab.reconstructed.all(axis=1) & (passed >= cut.n_tracks)
+        ok = lab.reconstructed.all(axis=1) & (passed >= cut.n_tracks)
+        if cut.d0_ipchi2_max is not None:
+            ok &= lab.d0_ipchi2 < cut.d0_ipchi2_max
+        return ok
 
     def inside_foil(self, lab: LabEvent) -> np.ndarray:
         """Whether the (true) decay vertex is within ``decay_vertex.rho_max_um`` of the beam line."""
@@ -625,11 +750,13 @@ class LHCbAcceptance:
         rng: np.random.Generator,
         *,
         return_lab: bool = False,
-    ) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
+        details: bool = False,
+    ) -> np.ndarray | tuple[np.ndarray, np.ndarray] | Accepted:
         """Whether each event passes: all daughters reconstructed, the offline IPχ² requirement, the decay vertex inside the foil and HLT1.
 
         With ``return_lab``, also the laboratory four-momenta ``(n_passed, 4, 4)`` of the
-        events that pass (for the momentum resolution); the random numbers are the same.
+        events that pass (for the momentum resolution); with ``details``, an
+        :class:`Accepted`. The random numbers are the same in all cases.
         """
         lab = self.lab_event(events, tau, rng)
         passed = self.offline(lab) & self.inside_foil(lab)
@@ -638,6 +765,13 @@ class LHCbAcceptance:
         # unchanged (common random numbers across scenarios)
         hlt1_rng = np.random.default_rng(rng.integers(2**63))
         passed[passed] = self.hlt1(lab.select(passed), hlt1_rng)
+        if details:
+            return Accepted(
+                passed,
+                lab.momenta[passed],
+                lab.tau_measured[passed],
+                None if lab.d0_ipchi2 is None else lab.d0_ipchi2[passed],
+            )
         if return_lab:
             return passed, lab.momenta[passed]
         return passed

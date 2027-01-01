@@ -59,8 +59,19 @@ scenario has:
   averages over the two halves of the copies, and the data term removes the :math:`1/K`
   bias of the log of an average (:func:`.fit._jackknife_log_rate`).
 
-The scenario named ``closure`` must be ``full`` without overrides, resolution or
-correction.
+- **secondary** :math:`D^0` from b-hadron decays (C28): with a ``secondary`` block in the
+  study, each toy also has ``round(n_per_tag f/(1 - f))`` secondary decays per tag,
+  ``f = secondary_fraction``, generated with
+  :class:`.acceptance.SecondaryProduction` and cut on the decay time measured from the
+  primary vertex. A scenario with ``secondaries`` adds them to its data;
+  ``d0_ipchi2_max`` tightens the IPχ²(D⁰) cut of the data and of its normalisation.
+  With ``secondary_profile: {offset: a, quadratic: b}`` the secondary fraction instead
+  rises with the measured decay time, f(τ) = a + b τ² (C31): the secondaries are thinned
+  in proportion to f/(1 - f), and each tag has ``round(sum of f/(1 - f))`` of them, summed
+  over its prompt decays.
+
+The scenario named ``closure`` must be ``full`` without overrides, resolution,
+correction or secondaries.
 
 **Common random numbers.** Every scenario's normalisation sample uses the same seed,
 so the scenarios differ only by their acceptance model. The emulator draws its random
@@ -114,7 +125,11 @@ from typing import Any
 import numpy as np
 import yaml
 
-from d02hhhh_toys.acceptance import AcceptanceConfig, LHCbAcceptance
+from d02hhhh_toys.acceptance import (
+    AcceptanceConfig,
+    LHCbAcceptance,
+    SecondaryProduction,
+)
 from d02hhhh_toys.fit import PARAMETERS, SCALE, MixingNLL, RateSample, fit
 from d02hhhh_toys.generate import AmplitudeSampler, MixingGenerator, ToySample
 from d02hhhh_toys.model import AmplitudeModel
@@ -134,7 +149,7 @@ from d02hhhh_toys.timeevolution import D0, D0BAR, MixingParameters
 MODES = ("full", "factorised", "ignore_time", "ignore_ps", "none")
 CLOSURE = "closure"
 #: data key (Scenario.data_key) of the closure: no resolution
-CLOSURE_DATA = (0.0, 0.0, True, 0.0)
+CLOSURE_DATA = (0.0, 0.0, True, 0.0, False, 0.0)
 
 
 @dataclass
@@ -149,6 +164,8 @@ class Scenario:
     time_correction: bool = False  # C27 B1: normalisation smeared like the data
     momentum_correction: bool = False  # C27 B2: data bilinears averaged over smearings
     correction_scale: float = 1.0  # assumed resolutions / true ones, in the corrections
+    secondaries: bool = False  # C28: the data include the secondary D0
+    d0_ipchi2_max: float | None = None  # C28: tighter IPchi2(D0) cut, data and norm
 
     def __post_init__(self) -> None:
         if self.mode not in MODES:
@@ -190,16 +207,25 @@ class Scenario:
         return self.momentum_resolution * self.correction_scale
 
     @property
-    def data_key(self) -> tuple[float, float, bool, float]:
-        """What determines the scenario's data: (time resolution, momentum resolution, mass constraint, scale of the re-smearing of :func:`convolved_bilinears`)."""
+    def data_key(self) -> tuple[float, float, bool, float, bool, float]:
+        """What determines the scenario's data: (time resolution, momentum resolution, mass constraint, scale of the re-smearing of :func:`convolved_bilinears`, secondaries, IPχ²(D⁰) cut or 0)."""
+        extra = (self.secondaries, self.d0_ipchi2_max or 0.0)
         if not self.momentum_resolution:
-            return (self.time_resolution, 0.0, True, 0.0)
+            return (self.time_resolution, 0.0, True, 0.0, *extra)
         return (
             self.time_resolution,
             self.momentum_resolution,
             self.mass_constraint,
             self.assumed_momentum_resolution,
+            *extra,
         )
+
+    @property
+    def analyst_overrides(self) -> dict[str, Any]:
+        """The overrides of the normalisation's acceptance, with the scenario's IPχ²(D⁰) cut."""
+        if self.d0_ipchi2_max is None:
+            return self.overrides
+        return {**self.overrides, "offline.d0_ipchi2_max": self.d0_ipchi2_max}
 
 
 @dataclass
@@ -230,6 +256,11 @@ class StudyConfig:
     clock_shift: bool = False  # C30: time correction at the measured tau - sigma_t^2
     # per-track momentum resolution at scale 1 (C23): MomentumResolution fields
     momentum_resolution_model: dict[str, float] = field(default_factory=dict)
+    # C28: SecondaryProduction fields (None: no secondaries), and their selected fraction
+    secondary: dict[str, float] | None = None
+    secondary_fraction: float = 0.03
+    # C31: f(tau) = offset + quadratic tau^2, replacing secondary_fraction
+    secondary_profile: dict[str, float] | None = None
     base_dir: str = "."
 
     def __post_init__(self) -> None:
@@ -255,12 +286,36 @@ class StudyConfig:
             or closure[0].momentum_resolution
             or closure[0].time_correction
             or closure[0].momentum_correction
+            or closure[0].secondaries
+            or closure[0].d0_ipchi2_max is not None
         ):
             msg = (
                 f"The study needs a {CLOSURE!r} scenario with mode 'full',"
                 " no overrides and no time resolution"
             )
             raise ValueError(msg)
+        if any(s.secondaries for s in self.scenarios) and self.secondary is None:
+            msg = "Scenarios with secondaries need a 'secondary' block in the study"
+            raise ValueError(msg)
+        if self.secondary is not None:
+            SecondaryProduction(**self.secondary)  # validates the fields
+            if self.max_time_resolution or self.uses_momentum_resolution:
+                msg = "Secondaries cannot be combined with resolutions"
+                raise ValueError(msg)
+            if not 0 < self.secondary_fraction < 1:
+                msg = f"secondary_fraction must be in (0, 1), got {self.secondary_fraction}"
+                raise ValueError(msg)
+        if self.secondary_profile is not None:
+            if self.secondary is None:
+                msg = "secondary_profile needs a 'secondary' block in the study"
+                raise ValueError(msg)
+            if set(self.secondary_profile) != {"offset", "quadratic"}:
+                msg = "secondary_profile needs 'offset' and 'quadratic'"
+                raise ValueError(msg)
+            low, high = self.profile_fraction(np.array([self.tau_min, self.tau_max]))
+            if min(self.secondary_profile.values()) < 0 or not 0 < low <= high < 1:
+                msg = f"secondary_profile must rise from above 0 to below 1: {low}, {high}"
+                raise ValueError(msg)
         if self.correction_copies < 1:
             msg = f"correction_copies must be >= 1, got {self.correction_copies}"
             raise ValueError(msg)
@@ -312,6 +367,41 @@ class StudyConfig:
         margin = self.resolution_margin * self.max_time_resolution
         return max(self.tau_min - margin, 0.0), self.tau_max + margin
 
+    @property
+    def n_secondary_per_tag(self) -> int:
+        """Secondary decays per tag and toy: a fraction ``secondary_fraction`` of the selected events."""
+        if self.secondary is None:
+            return 0
+        f = self.secondary_fraction
+        return round(self.n_per_tag * f / (1 - f))
+
+    def profile_fraction(self, tau: np.ndarray) -> np.ndarray:
+        """Secondary fraction at measured decay time ``tau`` (``secondary_profile``, C31)."""
+        profile = self.secondary_profile
+        return profile["offset"] + profile["quadratic"] * np.asarray(tau) ** 2
+
+    def profile_odds(self, tau: np.ndarray) -> np.ndarray:
+        """Secondary per prompt decay at measured decay time ``tau``, f/(1 - f)."""
+        f = self.profile_fraction(tau)
+        return f / (1 - f)
+
+    def profile_weight(self, tau: np.ndarray) -> np.ndarray:
+        """Probability of keeping a secondary: :meth:`profile_odds` over its maximum."""
+        return self.profile_odds(tau) / self.profile_odds(self.tau_max)
+
+    def secondary_generator(self, sampler: AmplitudeSampler) -> MixingGenerator:
+        """Generator of the secondaries: true decay times in [0, tau_max + 0.5), cut on the measured decay time."""
+        return MixingGenerator(
+            sampler,
+            self.parameters,
+            tau_min=0.0,
+            tau_max=self.tau_max + 0.5,
+            measured_window=(self.tau_min, self.tau_max),
+            measured_weight=None
+            if self.secondary_profile is None
+            else self.profile_weight,
+        )
+
     def true_acceptance(self) -> AcceptanceConfig:
         return AcceptanceConfig.from_yaml(Path(self.base_dir) / self.acceptance)
 
@@ -349,9 +439,9 @@ def norm_key(scenario: Scenario) -> str:
     if scenario.time_correction:
         spec["time_resolution"] = scenario.assumed_time_resolution
     if spec:
-        spec["overrides"] = scenario.overrides
+        spec["overrides"] = scenario.analyst_overrides
         return SMEARED + json.dumps(spec, sort_keys=True)
-    return acceptance_key(scenario.overrides)
+    return acceptance_key(scenario.analyst_overrides)
 
 
 def base_keys(scenario: Scenario) -> list[str]:
@@ -591,6 +681,19 @@ def generation_key(config: StudyConfig) -> dict[str, Any]:
         **({"kstar_fraction": config.kstar_fraction} if config.kstar_fraction else {}),
         # the same events, but stored with their laboratory momenta
         **({"lab": True} if config.uses_momentum_resolution else {}),
+        **(
+            {
+                "secondary": config.secondary,
+                "secondary_fraction": config.secondary_fraction,
+                **(
+                    {"secondary_profile": config.secondary_profile}
+                    if config.secondary_profile is not None
+                    else {}
+                ),
+            }
+            if config.secondary is not None
+            else {}
+        ),
     }
 
 
@@ -599,20 +702,32 @@ def toy_path(directory: str | Path, index: int) -> Path:
 
 
 def save_toy(
-    path: str | Path, index: int, key: dict[str, Any], toys: dict[int, ToySample]
+    path: str | Path,
+    index: int,
+    key: dict[str, Any],
+    toys: dict[int, ToySample],
+    secondaries: dict[int, ToySample] | None = None,
 ) -> None:
-    """Write the events, decay times and amplitudes of both tags of toy ``index``."""
+    """Write the events, decay times and amplitudes of both tags of toy ``index`` (and of its secondaries)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     arrays = {}
-    for tag, toy in toys.items():
-        name = _TAG_NAMES[tag]
+    samples = {_TAG_NAMES[tag]: toy for tag, toy in toys.items()}
+    for tag, toy in (secondaries or {}).items():
+        samples[_TAG_NAMES[tag] + SECONDARY_SUFFIX] = toy
+    for name, toy in samples.items():
         arrays |= {
             f"{name}_events": toy.events,
             f"{name}_tau": toy.tau,
             f"{name}_amplitude": toy.amplitude,
             f"{name}_amplitude_bar": toy.amplitude_bar,
             **({f"{name}_lab": toy.lab} if toy.lab is not None else {}),
+            **({f"{name}_tau_true": toy.tau_true} if toy.tau_true is not None else {}),
+            **(
+                {f"{name}_d0_ipchi2": toy.d0_ipchi2}
+                if toy.d0_ipchi2 is not None
+                else {}
+            ),
         }
     meta = json.dumps({"toy": index, "generation": key})
     tmp = path.with_name(path.name + ".tmp.npz")  # atomic: never a half-written toy
@@ -620,8 +735,10 @@ def save_toy(
     tmp.replace(path)
 
 
-def load_toy(path: str | Path, index: int, key: dict[str, Any]) -> dict[int, ToySample]:
-    """Read toy ``index``; raise ``ValueError`` if it was generated with another key."""
+def load_toy(
+    path: str | Path, index: int, key: dict[str, Any], *, secondaries: bool = False
+) -> dict[int, ToySample]:
+    """Read toy ``index`` (with ``secondaries``, its secondary decays); raise ``ValueError`` if it was generated with another key."""
     with np.load(path) as f:
         meta = json.loads(str(f["meta"]))
         # through JSON, so that tuples and lists compare equal
@@ -631,6 +748,7 @@ def load_toy(path: str | Path, index: int, key: dict[str, Any]) -> dict[int, Toy
                 " (seed, size, truth, acceptance or sampler)"
             )
             raise ValueError(msg)
+        suffix = SECONDARY_SUFFIX if secondaries else ""
         return {
             tag: ToySample(
                 tag,
@@ -639,12 +757,16 @@ def load_toy(path: str | Path, index: int, key: dict[str, Any]) -> dict[int, Toy
                 f[f"{name}_amplitude"],
                 f[f"{name}_amplitude_bar"],
                 lab=f.get(f"{name}_lab"),
+                tau_true=f.get(f"{name}_tau_true"),
+                d0_ipchi2=f.get(f"{name}_d0_ipchi2"),
             )
-            for tag, name in _TAG_NAMES.items()
+            for tag, base in _TAG_NAMES.items()
+            for name in [base + suffix]
         }
 
 
 _TAG_NAMES = {D0: "d0", D0BAR: "d0bar"}
+SECONDARY_SUFFIX = "_sec"
 
 
 def resolution_draws(
@@ -795,6 +917,51 @@ def clock_shifted(data: dict[int, RateSample], sigma: float) -> dict[int, RateSa
     }
 
 
+def with_secondary_decays(
+    data: dict[int, RateSample],
+    toys: dict[int, ToySample],
+    secondaries: dict[int, ToySample] | None,
+    d0_ipchi2_max: float,
+) -> dict[int, RateSample]:
+    """The ``data`` of the prompt ``toys``, plus the ``secondaries`` (if given), both cut at IPχ²(D⁰) < ``d0_ipchi2_max`` (if > 0; C28).
+
+    The data of the prompt toys must be the toys as they are (no resolution).
+    """
+    if secondaries is None and not d0_ipchi2_max:
+        return data
+    out = {}
+    for tag, sample in data.items():
+        parts = [toys[tag]] + ([secondaries[tag]] if secondaries is not None else [])
+        if d0_ipchi2_max:
+            if any(p.d0_ipchi2 is None for p in parts):
+                msg = "An IPchi2(D0) cut needs toys generated with secondaries"
+                raise ValueError(msg)
+            parts = [_select(p, p.d0_ipchi2 < d0_ipchi2_max) for p in parts]
+        if len(sample) != len(toys[tag]):
+            msg = "Secondaries need the prompt toys without resolution"
+            raise ValueError(msg)
+        out[tag] = RateSample(
+            np.concatenate([p.tau for p in parts]),
+            np.concatenate([p.amplitude for p in parts]),
+            np.concatenate([p.amplitude_bar for p in parts]),
+        )
+    return out
+
+
+def _select(toy: ToySample, mask: np.ndarray) -> ToySample:
+    return dataclasses.replace(
+        toy,
+        events=toy.events[mask],
+        tau=toy.tau[mask],
+        amplitude=toy.amplitude[mask],
+        amplitude_bar=toy.amplitude_bar[mask],
+        tau_true=None if toy.tau_true is None else toy.tau_true[mask],
+        d0_ipchi2=toy.d0_ipchi2[mask],
+        lab=None,
+        components=None,
+    )
+
+
 def correction_seeds(
     config: StudyConfig, index: int
 ) -> dict[int, np.random.SeedSequence]:
@@ -816,17 +983,33 @@ def run_toy(index: int) -> dict[str, Any]:
         if toy_path(directory, index).exists():
             source = toy_path(directory, index)
             break
+    secondaries = None
     if source is not None:
         toys = load_toy(source, index, key)
+        if config.secondary is not None:
+            secondaries = load_toy(source, index, key, secondaries=True)
     else:
         seeds = np.random.SeedSequence([config.seed, 0, index]).spawn(2)
         toys = {
             tag: generator.generate(tag, config.n_per_tag, seed, acceptance=acceptance)
             for tag, seed in zip((D0, D0BAR), seeds, strict=True)
         }
+        if config.secondary is not None:
+            seeds = np.random.SeedSequence([config.seed, 5, index]).spawn(2)
+            secondaries = {
+                tag: _STATE["secondary_generator"].generate(
+                    tag,
+                    config.n_secondary_per_tag
+                    if config.secondary_profile is None
+                    else round(float(config.profile_odds(toys[tag].tau).sum())),
+                    seed,
+                    acceptance=_STATE["secondary_acceptance"],
+                )
+                for tag, seed in zip((D0, D0BAR), seeds, strict=True)
+            }
     store = _STATE["store_toys"]
     if store is not None and (source is None or source.parent != store):
-        save_toy(toy_path(store, index), index, key, toys)
+        save_toy(toy_path(store, index), index, key, toys, secondaries)
     draws = (
         resolution_draws(config, index, toys) if config.max_time_resolution else None
     )
@@ -836,8 +1019,8 @@ def run_toy(index: int) -> dict[str, Any]:
     datasets = {}
     cache: dict = {}  # reconstructed events, shared by scenarios with other time cuts
     for key in sorted({s.data_key for s in config.scenarios} | {CLOSURE_DATA}):
-        sigma, scale, constraint, assumed = key
-        datasets[key] = measured_data(
+        sigma, scale, constraint, assumed, with_secondaries, d0_cut = key
+        data = measured_data(
             config,
             toys,
             sigma,
@@ -850,6 +1033,9 @@ def run_toy(index: int) -> dict[str, Any]:
             ),
             correction_seeds=correction_seeds(config, index) if assumed else None,
             cache=cache,
+        )
+        datasets[key] = with_secondary_decays(
+            data, toys, secondaries if with_secondaries else None, d0_cut
         )
     generated = time.time()
     results = {}
@@ -928,7 +1114,16 @@ def run_study(
         tau_max=tau_max,
         tau_min=tau_min,
         keep_lab=config.uses_momentum_resolution,
+        # with secondaries, the prompt toys carry their IPchi2(D0) too (same events)
+        measured_window=(tau_min, tau_max) if config.secondary is not None else None,
     )
+    if config.secondary is not None:
+        _STATE.update(
+            secondary_generator=config.secondary_generator(sampler),
+            secondary_acceptance=LHCbAcceptance(
+                config.true_acceptance(), SecondaryProduction(**config.secondary)
+            ),
+        )
     _STATE.update(
         model=model,
         config=config,
