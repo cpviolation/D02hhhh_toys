@@ -43,6 +43,7 @@ own seed.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -271,6 +272,9 @@ class MixingGenerator:
             :math:`D^0` (C28). The true decay times are then generated in
             ``[tau_min, tau_max)``, and the samples carry both (``ToySample.tau`` is the
             measured one) and the :math:`D^0` IPχ².
+        measured_weight: With a ``measured_window``, keep each event with this
+            probability (a vectorised function of the measured decay time, in [0, 1]),
+            which shapes the measured-time distribution.
     """
 
     def __init__(
@@ -282,9 +286,14 @@ class MixingGenerator:
         tau_min: float = 0.0,
         keep_lab: bool = False,
         measured_window: tuple[float, float] | None = None,
+        measured_weight: Callable[[np.ndarray], np.ndarray] | None = None,
     ) -> None:
         self.keep_lab = keep_lab
         self.measured_window = measured_window
+        if measured_weight is not None and measured_window is None:
+            msg = "measured_weight needs a measured_window"
+            raise ValueError(msg)
+        self.measured_weight = measured_weight
         self.sampler = sampler
         self.parameters = parameters
         self.tau_max = float(tau_max)
@@ -331,6 +340,9 @@ class MixingGenerator:
             accepted = acceptance.accept(q, tau, rng, details=True)
             low, high = self.measured_window
             inside = (accepted.tau_measured >= low) & (accepted.tau_measured < high)
+            if self.measured_weight is not None:
+                weight = self.measured_weight(accepted.tau_measured)
+                inside &= rng.uniform(size=len(inside)) < weight
             keep = np.flatnonzero(accepted.passed)[inside]
             if self.keep_lab:
                 lab = accepted.lab[inside]

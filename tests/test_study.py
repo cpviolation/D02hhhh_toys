@@ -927,3 +927,23 @@ def test_run_study_with_secondaries(tmp_path):
     (again,) = read_records(tmp_path / "again")
     for name, r in results.items():
         assert again["results"][name]["values"] == r["values"]
+
+
+def test_secondary_profile(tmp_path):
+    """The secondary fraction follows f(tau) = offset + quadratic tau^2 (C31)."""
+    profile = {"offset": 0.05, "quadratic": 0.005}
+    with pytest.raises(ValueError, match="offset"):
+        secondary_config(secondary_profile={"offset": 0.05})
+    with pytest.raises(ValueError, match="below 1"):
+        secondary_config(secondary_profile={"offset": 0.05, "quadratic": 0.1})
+    config = secondary_config(secondary_profile=profile)
+    assert generation_key(config)["secondary_profile"] == profile
+    assert "secondary_profile" not in generation_key(secondary_config())
+    np.testing.assert_allclose(config.profile_weight(np.array([10.0])), 1.0)
+    run_study(config, tmp_path, store_toys=True, log=lambda m: None)
+    toy = np.load(tmp_path / "toys" / "toy_00000.npz")
+    for tag in ("d0", "d0bar"):
+        expected = round(float(config.profile_odds(toy[f"{tag}_tau"]).sum()))
+        assert len(toy[f"{tag}_sec_tau"]) == expected
+        # the profile moves the secondaries to later times than the prompt decays
+        assert toy[f"{tag}_sec_tau"].mean() > toy[f"{tag}_tau"].mean() + 0.3

@@ -65,6 +65,10 @@ scenario has:
   :class:`.acceptance.SecondaryProduction` and cut on the decay time measured from the
   primary vertex. A scenario with ``secondaries`` adds them to its data;
   ``d0_ipchi2_max`` tightens the IPχ²(D⁰) cut of the data and of its normalisation.
+  With ``secondary_profile: {offset: a, quadratic: b}`` the secondary fraction instead
+  rises with the measured decay time, f(τ) = a + b τ² (C31): the secondaries are thinned
+  in proportion to f/(1 - f), and each tag has ``round(sum of f/(1 - f))`` of them, summed
+  over its prompt decays.
 
 The scenario named ``closure`` must be ``full`` without overrides, resolution,
 correction or secondaries.
@@ -255,6 +259,8 @@ class StudyConfig:
     # C28: SecondaryProduction fields (None: no secondaries), and their selected fraction
     secondary: dict[str, float] | None = None
     secondary_fraction: float = 0.03
+    # C31: f(tau) = offset + quadratic tau^2, replacing secondary_fraction
+    secondary_profile: dict[str, float] | None = None
     base_dir: str = "."
 
     def __post_init__(self) -> None:
@@ -298,6 +304,17 @@ class StudyConfig:
                 raise ValueError(msg)
             if not 0 < self.secondary_fraction < 1:
                 msg = f"secondary_fraction must be in (0, 1), got {self.secondary_fraction}"
+                raise ValueError(msg)
+        if self.secondary_profile is not None:
+            if self.secondary is None:
+                msg = "secondary_profile needs a 'secondary' block in the study"
+                raise ValueError(msg)
+            if set(self.secondary_profile) != {"offset", "quadratic"}:
+                msg = "secondary_profile needs 'offset' and 'quadratic'"
+                raise ValueError(msg)
+            low, high = self.profile_fraction(np.array([self.tau_min, self.tau_max]))
+            if min(self.secondary_profile.values()) < 0 or not 0 < low <= high < 1:
+                msg = f"secondary_profile must rise from above 0 to below 1: {low}, {high}"
                 raise ValueError(msg)
         if self.correction_copies < 1:
             msg = f"correction_copies must be >= 1, got {self.correction_copies}"
@@ -358,6 +375,20 @@ class StudyConfig:
         f = self.secondary_fraction
         return round(self.n_per_tag * f / (1 - f))
 
+    def profile_fraction(self, tau: np.ndarray) -> np.ndarray:
+        """Secondary fraction at measured decay time ``tau`` (``secondary_profile``, C31)."""
+        profile = self.secondary_profile
+        return profile["offset"] + profile["quadratic"] * np.asarray(tau) ** 2
+
+    def profile_odds(self, tau: np.ndarray) -> np.ndarray:
+        """Secondary per prompt decay at measured decay time ``tau``, f/(1 - f)."""
+        f = self.profile_fraction(tau)
+        return f / (1 - f)
+
+    def profile_weight(self, tau: np.ndarray) -> np.ndarray:
+        """Probability of keeping a secondary: :meth:`profile_odds` over its maximum."""
+        return self.profile_odds(tau) / self.profile_odds(self.tau_max)
+
     def secondary_generator(self, sampler: AmplitudeSampler) -> MixingGenerator:
         """Generator of the secondaries: true decay times in [0, tau_max + 0.5), cut on the measured decay time."""
         return MixingGenerator(
@@ -366,6 +397,9 @@ class StudyConfig:
             tau_min=0.0,
             tau_max=self.tau_max + 0.5,
             measured_window=(self.tau_min, self.tau_max),
+            measured_weight=None
+            if self.secondary_profile is None
+            else self.profile_weight,
         )
 
     def true_acceptance(self) -> AcceptanceConfig:
@@ -651,6 +685,11 @@ def generation_key(config: StudyConfig) -> dict[str, Any]:
             {
                 "secondary": config.secondary,
                 "secondary_fraction": config.secondary_fraction,
+                **(
+                    {"secondary_profile": config.secondary_profile}
+                    if config.secondary_profile is not None
+                    else {}
+                ),
             }
             if config.secondary is not None
             else {}
@@ -960,7 +999,9 @@ def run_toy(index: int) -> dict[str, Any]:
             secondaries = {
                 tag: _STATE["secondary_generator"].generate(
                     tag,
-                    config.n_secondary_per_tag,
+                    config.n_secondary_per_tag
+                    if config.secondary_profile is None
+                    else round(float(config.profile_odds(toys[tag].tau).sum())),
                     seed,
                     acceptance=_STATE["secondary_acceptance"],
                 )
